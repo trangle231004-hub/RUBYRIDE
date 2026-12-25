@@ -335,3 +335,18 @@ input[type=date],input[type=datetime-local],input[type=time]{-webkit-appearance:
 .page-back{width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:750}
 .page-back svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .card-actions{display:flex;gap:8px;align-items:center}
+
+.form-row,.date-search{grid-template-columns:repeat(2,minmax(0,1fr))}
+.form-row>*,.date-search>*{min-width:0}
+.date-search input{width:100%;min-width:0}
+@media(max-width:520px){
+  .app-dialog,.contract-dialog{width:calc(100vw - 24px);max-width:calc(100vw - 24px);min-width:0}
+  .app-dialog>form{width:100%;min-width:0}
+  .app-dialog .form-row,.stats-custom{grid-template-columns:minmax(0,1fr)!important}
+  .app-dialog .form-row>*,.stats-custom>*{min-width:0}
+  .app-dialog input[type=date],.app-dialog input[type=datetime-local],.app-dialog input[type=time]{width:100%;min-width:0;max-width:100%}
+  .date-search{grid-template-columns:minmax(0,1fr)}
+  .date-search-foot{align-items:stretch;flex-wrap:wrap}
+  .date-search-foot>.inline-select{width:100%;justify-content:space-between}
+  .stats-custom #statsApply{width:100%}
+}
