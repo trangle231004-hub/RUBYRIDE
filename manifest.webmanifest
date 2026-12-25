@@ -1,0 +1,17 @@
+{
+  "name": "RubyRide V3",
+  "short_name": "RubyRide",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f6fa",
+  "theme_color": "#c83868",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
