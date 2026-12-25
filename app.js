@@ -18,6 +18,7 @@
   };
   let db = null, currentUser = null, vehicles = [], vehicleFilter = "all", editingVehicleId = null, customerSearchSeq = 0, customerSearchTimer = null;
   let selectedContractVehicles = new Map(), customerCache = [], customerMode = "none", activeContractId = null;
+  let contractVehicleOptionsOpen = false;
   let toastTimer;
 
   const moneySafeText = (value) => String(value ?? "").replace(/[&<>"']/g, c =>
@@ -57,6 +58,7 @@
     if (screen === "contracts") loadActiveRentals("#contractList");
     if (screen === "calendar") loadActiveRentals("#calendarList");
     if (screen === "prices") loadPriceRules();
+    if (screen === "expenses") loadExpenses();
     if (screen === "stats") loadStats();
     if (screen === "more" && currentUser) $("#signedInEmail").textContent = currentUser.email || "Tài khoản RubyRide";
   }
@@ -168,7 +170,11 @@
     if (!value) return "Chưa có thời hạn trả";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "Thời hạn chưa hợp lệ";
-    return date.toLocaleString("vi-VN", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" });
+    return formatDateTimeParts(date);
+  }
+  function formatDateTimeParts(date) {
+    const p = value => String(value).padStart(2, "0");
+    return `${p(date.getDate())}/${p(date.getMonth() + 1)}/${date.getFullYear()} ${p(date.getHours())}:${p(date.getMinutes())}`;
   }
 
   function dueState(value) {
@@ -247,10 +253,12 @@
     clearCustomerSearch(true);
     $("#customerId").value = "";
     syncCustomerEntryUi();
-    selectedContractVehicles = new Map(); resetDocuments();
+    selectedContractVehicles = new Map(); contractVehicleOptionsOpen = false; resetDocuments();
     const nowLocal = localDateTimeValue(new Date());
     $("#rentalStartAt").value = nowLocal; $("#rentalStartAt").max = nowLocal;
     $("#plannedReturnAt").value = localDateTimeValue(new Date(Date.now() + 24 * 3600000));
+    $("#rentalStartAtDisplay").value = formatContractDateTime(nowLocal);
+    $("#plannedReturnAtDisplay").value = formatContractDateTime($("#plannedReturnAt").value);
     $("#totalDays").value = "1"; lastDateEdit = "days";
     resetContractPhotos(); $("#contractEstimate").classList.add("hidden"); $("#rentalDaysHint").textContent = "";
     const saveButton = $("#saveContract");
@@ -320,23 +328,42 @@
 
   function renderContractVehiclePicker(isLoading = false) {
     const available = vehicles.filter(v => v.status === "available");
-    const options = available.filter(v => !selectedContractVehicles.has(v.id)).map(v =>
-      `<option value="${v.id}">${moneySafeText(v.vehicle_code)}${v.model ? " · " + moneySafeText(v.model) : ""}${v.license_plate ? " · " + moneySafeText(v.license_plate) : ""}</option>`).join("");
     const loadingWithoutCachedVehicles = isLoading && !available.length;
+    const selectedCount = selectedContractVehicles.size;
+    const toggleText = selectedCount ? `Đã chọn ${selectedCount} xe`
+      : loadingWithoutCachedVehicles ? "Đang tải danh sách xe..." : "Chọn xe đang rảnh";
     $("#contractVehiclePicker").innerHTML = `
-      <label class="vehicle-select-label">Chọn xe đang rảnh${available.length ? ` (${available.length})` : ""}
-        <select id="availableVehicleSelect" ${loadingWithoutCachedVehicles ? "disabled" : ""}><option value="">${loadingWithoutCachedVehicles ? "Đang tải danh sách xe..." : "-- Chọn xe để thêm --"}</option>${options}</select>
-      </label>
+      <div class="vehicle-dropdown${contractVehicleOptionsOpen ? " is-open" : ""}">
+        <button type="button" class="vehicle-dropdown-toggle" id="toggleContractVehicles" aria-expanded="${contractVehicleOptionsOpen}" aria-controls="availableContractVehicleOptions">
+          <span class="vehicle-dropdown-label">${moneySafeText(toggleText)}</span><span class="vehicle-dropdown-chevron" aria-hidden="true">⌄</span>
+        </button>
+        <div id="availableContractVehicleOptions" class="contract-vehicle-options${contractVehicleOptionsOpen ? "" : " hidden"}" role="group" aria-label="Xe đang rảnh">
+          ${available.map(v => `
+            <label class="contract-vehicle-option${selectedContractVehicles.has(v.id) ? " is-selected" : ""}">
+              <input type="checkbox" data-contract-vehicle="${moneySafeText(v.id)}" ${selectedContractVehicles.has(v.id) ? "checked" : ""}>
+              <span><b>${moneySafeText(v.vehicle_code)}</b><small>${moneySafeText([v.model, v.license_plate ? `Biển số ${v.license_plate}` : ""].filter(Boolean).join(" · ") || "Xe máy điện")}</small></span>
+            </label>`).join("")}
+          ${loadingWithoutCachedVehicles ? '<div class="loading-panel">Đang tải danh sách xe...</div>' : ""}
+          ${!isLoading && !available.length ? '<div class="empty-panel">Hiện không có xe đang rảnh.</div>' : ""}
+        </div>
+      </div>
       <div id="selectedContractVehicleList" class="selected-contract-vehicles"></div>
-      ${!available.length ? `<small class="field-help">${isLoading ? "Đang tải danh sách xe..." : "Hiện không có xe đang rảnh."}</small>` : ''}`;
+      ${available.length ? `<small class="field-help">${available.length} xe đang rảnh · Có thể chọn nhiều xe.</small>` : ""}`;
     renderSelectedContractVehicles();
+  }
+
+  function updateContractVehicleToggle() {
+    const label = $("#toggleContractVehicles .vehicle-dropdown-label");
+    if (label) label.textContent = selectedContractVehicles.size ? `Đã chọn ${selectedContractVehicles.size} xe` : "Chọn xe đang rảnh";
   }
 
   function renderSelectedContractVehicles() {
     const host = $("#selectedContractVehicleList");
     if (!host) return;
     if (!selectedContractVehicles.size) {
-      host.innerHTML = '<div class="selected-empty">Chưa chọn xe nào.</div>'; return;
+      host.innerHTML = '<div class="selected-empty">Chưa chọn xe nào.</div>';
+      refreshVehicleHints();
+      return;
     }
     host.innerHTML = [...selectedContractVehicles.values()].map(item => `
       <div class="selected-contract-vehicle">
@@ -349,10 +376,19 @@
   }
 
   $("#contractVehiclePicker").addEventListener("change", event => {
-    if (event.target.id !== "availableVehicleSelect" || !event.target.value) return;
-    const vehicle = vehicles.find(v => v.id === event.target.value && v.status === "available");
-    if (vehicle) selectedContractVehicles.set(vehicle.id, { vehicle, rate: "" });
-    renderContractVehiclePicker();
+    const checkbox = event.target.closest("[data-contract-vehicle]");
+    if (!checkbox) return;
+    const vehicle = vehicles.find(v => v.id === checkbox.dataset.contractVehicle && v.status === "available");
+    if (checkbox.checked && !vehicle) {
+      checkbox.checked = false;
+      checkbox.closest(".contract-vehicle-option").classList.remove("is-selected");
+      return;
+    }
+    if (checkbox.checked && vehicle) selectedContractVehicles.set(vehicle.id, { vehicle, rate: "" });
+    else selectedContractVehicles.delete(checkbox.dataset.contractVehicle);
+    checkbox.closest(".contract-vehicle-option").classList.toggle("is-selected", checkbox.checked && Boolean(vehicle));
+    updateContractVehicleToggle();
+    renderSelectedContractVehicles();
   });
   $("#contractVehiclePicker").addEventListener("input", event => {
     const id = event.target.dataset.selectedRate;
@@ -360,9 +396,24 @@
     if (id) refreshVehicleHints();
   });
   $("#contractVehiclePicker").addEventListener("click", event => {
+    const toggle = event.target.closest("#toggleContractVehicles");
+    if (toggle) {
+      contractVehicleOptionsOpen = !contractVehicleOptionsOpen;
+      toggle.setAttribute("aria-expanded", String(contractVehicleOptionsOpen));
+      toggle.closest(".vehicle-dropdown").classList.toggle("is-open", contractVehicleOptionsOpen);
+      $("#availableContractVehicleOptions").classList.toggle("hidden", !contractVehicleOptionsOpen);
+      return;
+    }
     const id = event.target.closest("[data-remove-vehicle]")?.dataset.removeVehicle;
     if (!id) return;
-    selectedContractVehicles.delete(id); renderContractVehiclePicker();
+    selectedContractVehicles.delete(id);
+    const checkbox = $("#contractVehiclePicker").querySelector(`[data-contract-vehicle="${id}"]`);
+    if (checkbox) {
+      checkbox.checked = false;
+      checkbox.closest(".contract-vehicle-option").classList.remove("is-selected");
+    }
+    updateContractVehicleToggle();
+    renderSelectedContractVehicles();
   });
 
   $("#addContract").addEventListener("click", openContractDialog);
@@ -963,7 +1014,7 @@
       .eq("id", contractId).single();
     if (error) { host.innerHTML = `<div class="error-panel">Không tải được hợp đồng: ${moneySafeText(error.message)}</div>`; return; }
     const [vehicleRes,paymentRes,extensionRes,customerDocsRes,contractDocsRes] = await Promise.all([
-      db.from("contract_vehicles").select("id,vehicle_id,notes,rental_start_at,planned_return_at,actual_return_at,daily_rate,billable_days,line_total,status,vehicle:vehicles(vehicle_code,model,license_plate)").eq("contract_id",contractId).order("rental_start_at"),
+      db.from("contract_vehicles").select("id,vehicle_id,notes,rental_start_at,planned_return_at,actual_return_at,daily_rate,billable_days,line_total,status,vehicle:vehicles(vehicle_code,model,license_plate,vehicle_type)").eq("contract_id",contractId).order("rental_start_at"),
       db.from("payments").select("id,payment_type,direction,amount,payment_method,paid_at,notes,contract_vehicle_id").eq("contract_id",contractId).order("paid_at"),
       db.from("extensions").select("id,contract_vehicle_id,old_return_at,new_return_at,additional_days,additional_amount").in("contract_vehicle_id", (await db.from("contract_vehicles").select("id").eq("contract_id",contractId)).data?.map(x=>x.id) || []),
       db.from("customer_documents").select("id,document_type,storage_path,extracted_data").eq("customer_id",contract.customer?.id || "00000000-0000-0000-0000-000000000000"),
@@ -991,20 +1042,23 @@
     const netPaid = received - refunded, balance = contractTotal - netPaid;
     const customer = contract.customer || {};
     host.innerHTML = `
-      <div class="detail-contract-head"><div><p class="eyebrow">CHI TIẾT GIAO DỊCH</p><div class="head-row"><h2>${moneySafeText(contract.contract_code)}</h2><button type="button" class="icon-act" data-edit-contract title="Chỉnh sửa hợp đồng" aria-label="Chỉnh sửa hợp đồng">${ICON.edit}</button></div><span class="status-pill ${contract.status === "active" ? "status-rented" : "status-available"}">${contract.status === "active" ? "Đang hoạt động" : contract.status === "completed" ? "Đã hoàn tất" : "Đã hủy"}</span></div><small>Ngày tạo: ${formatDateTime(contract.signed_at)}</small></div>
-      <section class="detail-section"><h3>Khách hàng</h3><div class="detail-grid"><div><small>Họ và tên</small><b>${moneySafeText(customer.full_name || "—")}</b></div><div><small>Số điện thoại</small><b>${moneySafeText(customer.phone || "—")}</b></div><div><small>Loại giấy tờ</small><b>${moneySafeText(({cccd:"CCCD",passport:"Passport",other:"Khác"})[customer.document_type] || customer.document_type || "—")}</b></div><div><small>Số giấy tờ</small><b>${moneySafeText(customer.document_number || "—")}</b></div><div><small>Quốc tịch</small><b>${moneySafeText(customer.nationality || "—")}</b></div><div><small>Địa chỉ</small><b>${moneySafeText(customer.address || "—")}</b></div></div></section>
-      <section class="detail-section"><h3>Xe trong hợp đồng (${vehiclesForContract.length})</h3>${vehiclesForContract.map(v=>{const car=v.vehicle||{};return `<div class="detail-vehicle"><div><b>${moneySafeText(car.vehicle_code || "Xe")}</b><small>${moneySafeText([car.model,car.license_plate].filter(Boolean).join(" · "))}</small><small>Bắt đầu thuê: ${formatDateFull(v.rental_start_at)}</small><small>Hạn trả: <b>${formatDateFull(v.planned_return_at)}</b></small><small>${v.actual_return_at ? "Đã trả: "+formatDateFull(v.actual_return_at) : "Chưa trả xe"} · ${v.billable_days || 0} ngày · ${formatMoney(v.daily_rate)}/ngày</small>${v.notes ? `<small class="muted" style="white-space:pre-line">${moneySafeText(v.notes)}</small>` : ""}</div><span class="status-pill ${v.status === "active" ? "status-rented" : "status-available"}">${v.status === "active" ? "Đang thuê" : "Đã trả"}</span>${v.status === "active" && contract.status === "active" ? `<div class="detail-vehicle-actions"><button type="button" class="secondary" data-extend-vehicle="${v.id}" data-current-return="${v.planned_return_at || ""}" data-start="${v.rental_start_at || ""}" data-rate="${v.daily_rate || 0}" data-name="${moneySafeText(car.vehicle_code || "Xe")}">Gia hạn</button><button type="button" class="secondary" data-return-vehicle="${v.id}">Trả xe</button><button type="button" class="secondary" data-swap-vehicle="${v.id}" data-vehicle-id="${v.vehicle_id || ""}" data-code="${moneySafeText(car.vehicle_code || "Xe")}">${ICON.swap}Đổi xe</button></div>` : ""}</div>`}).join("")}</section>
-      <section class="detail-section"><h3>Thanh toán & công nợ</h3><div class="financial-grid"><div><small>Tổng tiền hợp đồng</small><b>${formatMoney(contractTotal)}</b></div><div><small>Đã thu (gồm cọc)</small><b>${formatMoney(netPaid)}</b></div><div><small>Còn phải thu</small><b class="${balance>0?"amount-due":"amount-ok"}">${formatMoney(Math.max(0,balance))}</b></div><div><small>Cọc yêu cầu</small><b>${formatMoney(contract.deposit_required)}</b></div><div><small>Cọc đang giữ</small><b>${formatMoney(depositNet)}</b></div></div>
-      <div class="payment-list">${payments.map(p=>`<div><span>${p.direction === "in" ? "＋ Thu" : "− Hoàn"} · ${moneySafeText(({deposit:"Tiền cọc",rental:"Tiền thuê",other:"Khác"})[p.payment_type] || p.payment_type)}</span><b>${formatMoney(p.amount)}</b><small>${formatDateTime(p.paid_at)} · ${moneySafeText(p.payment_method || "")}</small></div>`).join("") || '<small class="muted">Chưa có giao dịch thanh toán.</small>'}</div>
-      ${`<form id="addPaymentForm" class="detail-action-form"><h4>Thu tiền thêm</h4><div class="form-row"><label>Loại khoản thu<select name="payment_type"><option value="rental">Tiền thuê</option><option value="deposit">Tiền cọc</option><option value="other">Khác</option></select></label><label>Số tiền (₫)<input name="amount" type="number" min="0" step="1000" required></label><label>Phương thức<select name="payment_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label></div><label>Ghi chú<input name="notes" placeholder="Ví dụ: Thanh toán tiền thuê còn nợ"></label><button class="primary" type="submit">Ghi nhận thanh toán</button><p class="form-message" id="paymentMessage"></p></form>`}</section>
-      <section class="detail-section"><h3>Gia hạn đã ghi nhận</h3>${extensions.map(e=>`<div class="extension-row"><span>Ngày trả cũ ${formatDateFull(e.old_return_at)} → Ngày trả mới <b>${formatDateFull(e.new_return_at)}</b></span><b>+${e.additional_days || 0} ngày · ${formatMoney(e.additional_amount)}</b></div>`).join("") || '<small class="muted">Chưa có lần gia hạn.</small>'}</section>
-      <section class="detail-section photo-section"><h3>Ảnh hợp đồng (${signedContractPhotos.length})</h3>
-        <div class="doc-thumbs">${signedContractPhotos.map(d => thumbHtml(d, true)).join("") || '<small class="muted">Chưa có ảnh hợp đồng.</small>'}</div>
-        <div class="upload-buttons"><label class="upload-button">📷 Chụp ảnh hợp đồng<input id="detailPhotoCamera" type="file" accept="image/*" capture="environment"></label><label class="upload-button">🖼️ Chọn từ máy<input id="detailPhotoGallery" type="file" accept="image/*" multiple></label></div>
-        <p id="detailPhotoMsg" class="form-message"></p></section>
-      <section class="detail-section"><h3>Giấy tờ khách hàng (${signedIdDocs.length})</h3>
-        <div class="doc-thumbs">${signedIdDocs.map(d => thumbHtml(d, false)).join("") || '<small class="muted">Chưa có ảnh CCCD/Passport.</small>'}</div></section>
-      <section class="detail-section notes-box"><h3>Ghi chú</h3><textarea id="detailNotes" rows="3" placeholder="Ghi chú cho hợp đồng này (ví dụ: khách hẹn trả muộn, xe trầy xước...)">${moneySafeText(contract.notes || "")}</textarea><div class="dialog-actions"><button type="button" class="secondary" id="saveDetailNotes">${ICON.save}Lưu ghi chú</button></div></section>
+      <div class="detail-contract-head"><div><p class="eyebrow">CHI TIẾT GIAO DỊCH</p><div class="head-row"><h2>${moneySafeText(contract.contract_code)}</h2><button type="button" class="icon-act" data-edit-contract title="Chỉnh sửa hợp đồng" aria-label="Chỉnh sửa hợp đồng">${ICON.edit}</button><button type="button" class="icon-act danger" data-delete-contract title="Xóa hợp đồng" aria-label="Xóa hợp đồng">${ICON.trash}</button></div><span class="status-pill ${contract.status === "active" ? "status-rented" : "status-available"}">${contract.status === "active" ? "Đang hoạt động" : contract.status === "completed" ? "Đã hoàn tất" : "Đã hủy"}</span></div><small>Ngày tạo: ${formatDateTime(contract.signed_at)}</small></div>
+      <section class="detail-section"><h3>Khách hàng</h3><div class="detail-grid"><div><small>Họ tên</small><b>${moneySafeText(customer.full_name || "—")}</b></div><div><small>Điện thoại</small><b>${moneySafeText(customer.phone || "—")}</b></div></div>
+        <details class="detail-accordion"><summary><span>Thông tin giấy tờ & địa chỉ</span></summary><div class="detail-accordion-content"><div class="detail-grid"><div><small>Loại giấy tờ</small><b>${moneySafeText(({cccd:"CCCD",passport:"Passport",other:"Khác"})[customer.document_type] || customer.document_type || "—")}</b></div><div><small>Số giấy tờ</small><b>${moneySafeText(customer.document_number || "—")}</b></div><div><small>Quốc tịch</small><b>${moneySafeText(customer.nationality || "—")}</b></div><div><small>Địa chỉ</small><b>${moneySafeText(customer.address || "—")}</b></div></div></div></details>
+      </section>
+      <section class="detail-section"><h3>Xe (${vehiclesForContract.length})</h3>${vehiclesForContract.map(v=>{const car=v.vehicle||{};return `<div class="detail-vehicle"><div><b>${moneySafeText(car.vehicle_code || "Xe")}</b><small>${moneySafeText([car.model,car.license_plate].filter(Boolean).join(" · "))}</small><small>Thuê từ: ${formatDateFull(v.rental_start_at)}</small><small>Hạn trả: <b>${formatDateFull(v.planned_return_at)}</b></small><small>${v.actual_return_at ? "Đã trả: "+formatDateFull(v.actual_return_at) : "Đang thuê"} · ${v.billable_days || 0} ngày · ${formatMoney(v.daily_rate)}/ngày</small>${v.notes ? `<small class="muted" style="white-space:pre-line">${moneySafeText(v.notes)}</small>` : ""}</div><span class="status-pill ${v.status === "active" ? "status-rented" : "status-available"}">${v.status === "active" ? "Đang thuê" : "Đã trả"}</span>${v.status === "active" && contract.status === "active" ? `<div class="detail-vehicle-actions"><button type="button" class="secondary" data-extend-vehicle="${v.id}">Gia hạn</button><button type="button" class="secondary" data-return-vehicle="${v.id}">Trả xe</button><button type="button" class="secondary" data-swap-vehicle="${v.id}" data-vehicle-id="${v.vehicle_id || ""}" data-code="${moneySafeText(car.vehicle_code || "Xe")}">${ICON.swap}Đổi xe</button></div>` : ""}</div>`}).join("")}</section>
+      <section class="detail-section"><h3>Thanh toán & công nợ</h3><div class="financial-grid"><div><small>Giá trị hợp đồng</small><b>${formatMoney(contractTotal)}</b></div><div><small>Đã thu (gồm cọc)</small><b>${formatMoney(netPaid)}</b></div><div><small>Còn phải thu</small><b class="${balance>0?"amount-due":"amount-ok"}">${formatMoney(Math.max(0,balance))}</b></div><div><small>Cọc yêu cầu</small><b>${formatMoney(contract.deposit_required)}</b></div><div><small>Đang giữ cọc</small><b>${formatMoney(depositNet)}</b></div></div>
+      ${payments.length ? `<details class="detail-accordion"><summary><span>Lịch sử giao dịch</span><small>${payments.length} giao dịch</small></summary><div class="detail-accordion-content"><div class="payment-list">${payments.map(p=>`<div><span>${p.direction === "in" ? "＋ Thu" : "− Hoàn"} · ${moneySafeText(({deposit:"Tiền cọc",rental:"Tiền thuê",other:"Khác"})[p.payment_type] || p.payment_type)}</span><b>${formatMoney(p.amount)}</b><small>${formatDateTime(p.paid_at)} · ${moneySafeText(p.payment_method || "")}</small></div>`).join("")}</div></div></details>` : '<small class="muted detail-empty-history">Chưa có giao dịch.</small>'}
+      <details class="detail-accordion"><summary><span>Ghi nhận khoản thu</span><small>Thu tiền thuê, cọc hoặc khoản khác</small></summary><div class="detail-accordion-content">
+        <form id="addPaymentForm" class="detail-action-form"><h4>Thông tin khoản thu</h4><div class="form-row"><label>Loại khoản thu<select name="payment_type"><option value="rental">Tiền thuê</option><option value="deposit">Tiền cọc</option><option value="other">Khác</option></select></label><label>Số tiền (₫)<input name="amount" type="number" min="0" step="1000" required></label><label>Phương thức<select name="payment_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label></div><label>Ghi chú<input name="notes" placeholder="Ví dụ: Khách thanh toán tiền thuê"></label><button class="primary" type="submit">Ghi nhận thanh toán</button><p class="form-message" id="paymentMessage"></p></form>
+      </div></details></section>
+      ${extensions.length ? `<details class="detail-section detail-accordion"><summary><span>Lịch sử gia hạn</span><small>${extensions.length} lần</small></summary><div class="detail-accordion-content">${extensions.map(e=>`<div class="extension-row"><span>${formatDateFull(e.old_return_at)} → <b>${formatDateFull(e.new_return_at)}</b></span><b>+${e.additional_days || 0} ngày · ${formatMoney(e.additional_amount)}</b></div>`).join("")}</div></details>` : ""}
+      <details class="detail-section detail-accordion"><summary><span>Ảnh & giấy tờ</span><small>${signedContractPhotos.length + signedIdDocs.length} tệp</small></summary><div class="detail-accordion-content">
+        <div class="detail-document-group"><h4>Ảnh hợp đồng (${signedContractPhotos.length})</h4><div class="doc-thumbs">${signedContractPhotos.map(d => thumbHtml(d, true)).join("") || '<small class="muted">Chưa có ảnh hợp đồng.</small>'}</div>
+          <div class="upload-buttons"><label class="upload-button">📷 Chụp ảnh<input id="detailPhotoCamera" type="file" accept="image/*" capture="environment"></label><label class="upload-button">🖼️ Chọn ảnh<input id="detailPhotoGallery" type="file" accept="image/*" multiple></label></div><p id="detailPhotoMsg" class="form-message"></p></div>
+        <div class="detail-document-group"><h4>Giấy tờ khách hàng (${signedIdDocs.length})</h4><div class="doc-thumbs">${signedIdDocs.map(d => thumbHtml(d, false)).join("") || '<small class="muted">Chưa có giấy tờ.</small>'}</div></div>
+      </div></details>
+      <details class="detail-section detail-accordion notes-box"><summary><span>Ghi chú</span><small>${contract.notes ? "Đã có ghi chú" : "Chưa có ghi chú"}</small></summary><div class="detail-accordion-content"><textarea id="detailNotes" rows="3" placeholder="Ghi chú cần lưu ý cho hợp đồng...">${moneySafeText(contract.notes || "")}</textarea><div class="dialog-actions"><button type="button" class="primary notes-save-button" id="saveDetailNotes">${ICON.save}Lưu ghi chú</button></div></div></details>
       <p id="detailActionMessage" class="form-message"></p>`;
     const payForm = $("#addPaymentForm");
     if (payForm) payForm.addEventListener("submit", async event => {
@@ -1032,6 +1086,57 @@
     }));
     const editBtn = host.querySelector("[data-edit-contract]");
     if (editBtn) editBtn.addEventListener("click", () => openEditContract(contract, customer, vehiclesForContract, contractId));
+    const deleteBtn = host.querySelector("[data-delete-contract]");
+    if (deleteBtn) deleteBtn.addEventListener("click", async () => {
+      if (!(await confirmAction({
+        title: "Xóa hợp đồng vĩnh viễn?",
+        message: `Hợp đồng ${contract.contract_code || ""}, các lượt thuê, gia hạn, thanh toán và ảnh hợp đồng sẽ bị xóa. Xe đang thuê sẽ được trả về trạng thái Đang rảnh. Hồ sơ khách hàng và giấy tờ khách vẫn được giữ lại. Thao tác này không thể hoàn tác.`,
+        confirmText: "Xóa hợp đồng",
+        danger: true
+      }))) return;
+      deleteBtn.disabled = true;
+      const message = $("#detailActionMessage");
+      message.textContent = "Đang xóa hợp đồng...";
+      let contractDeleted = false;
+      try {
+        const docs = await db.from("contract_documents").select("document_type,storage_path").eq("contract_id", contractId);
+        if (docs.error) throw new Error("Không xác định được ảnh cần dọn: " + dbErrorText(docs.error));
+        const photoDocs = (docs.data || []).filter(doc => doc.document_type === "contract_photo" && doc.storage_path);
+        const photoPrefix = `${currentUser.id}/contracts/${contractId}/`;
+        if (photoDocs.some(doc => !doc.storage_path.startsWith(photoPrefix))) {
+          throw new Error("Đường dẫn ảnh hợp đồng không hợp lệ; hợp đồng chưa bị xóa để bảo vệ tệp lưu trữ.");
+        }
+        const photoPaths = [...new Set(photoDocs.map(doc => doc.storage_path))];
+        const { error } = await db.rpc("v3_delete_contract", { p_contract_id: contractId });
+        if (error) throw new Error(dbErrorText(error));
+        contractDeleted = true;
+        let photoCleanupError = null;
+        if (photoPaths.length) {
+          const cleanup = await db.storage.from("rubyride-private").remove(photoPaths);
+          photoCleanupError = cleanup.error;
+        }
+        activeContractId = null;
+        host.innerHTML = "";
+        go("contracts");
+        await loadActiveRentals("#contractList");
+        await loadDashboard();
+        if (photoCleanupError) {
+          toast("Đã xóa hợp đồng, nhưng chưa dọn được ảnh hợp đồng khỏi kho lưu trữ: " + dbErrorText(photoCleanupError), "error");
+        } else {
+          toast("Đã xóa hợp đồng và dữ liệu liên quan.");
+        }
+      } catch (error) {
+        if (contractDeleted) {
+          activeContractId = null;
+          host.innerHTML = "";
+          go("contracts");
+          toast("Hợp đồng đã được xóa, nhưng có lỗi khi dọn ảnh hoặc làm mới dữ liệu: " + dbErrorText(error), "error");
+          return;
+        }
+        message.textContent = "Không xóa được hợp đồng: " + dbErrorText(error);
+        deleteBtn.disabled = false;
+      }
+    });
     host.querySelectorAll("[data-swap-vehicle]").forEach(b => b.addEventListener("click", () => openSwapDialog(b.dataset.swapVehicle, contractId, b.dataset.code, b.dataset.vehicleId)));
     const saveNotes = $("#saveDetailNotes");
     if (saveNotes) saveNotes.addEventListener("click", async () => {
@@ -1041,7 +1146,7 @@
       if (nErr) { $("#detailActionMessage").textContent = "Không lưu được ghi chú: " + dbErrorText(nErr); return; }
       toast("Đã lưu ghi chú."); loadActiveRentals("#contractList"); loadActiveRentals("#homeActiveRentals");
     });
-    host.querySelectorAll("[data-extend-vehicle]").forEach(button=>button.addEventListener("click",()=>openExtensionDialog(button.dataset.extendVehicle,contractId,button.dataset.currentReturn,button.dataset.start,button.dataset.rate,button.dataset.name)));
+    host.querySelectorAll("[data-extend-vehicle]").forEach(button=>button.addEventListener("click",()=>openExtensionDialog(button.dataset.extendVehicle,contractId)));
     host.querySelectorAll("[data-return-vehicle]").forEach(button=>button.addEventListener("click",()=>returnContractVehicle(button.dataset.returnVehicle,contractId)));
   }
 
@@ -1063,11 +1168,22 @@
     $("#returnDialog").close();toast("Đã xác nhận trả xe và cập nhật trạng thái xe.");await openContractDetail(contractId, false);await loadVehicles();await loadDashboard();await loadActiveRentals("#contractList");
   });
 
-  $("#contractList").addEventListener("click", event => {
-    const card=event.target.closest("[data-open-contract]"); if(card) openContractDetail(card.dataset.openContract);
-  });
-  $("#homeActiveRentals").addEventListener("click", event => {
-    const card=event.target.closest("[data-open-contract]"); if(card) openContractDetail(card.dataset.openContract);
+  function handleRentalCardClick(event) {
+    const extendButton = event.target.closest("[data-rental-extend]");
+    if (extendButton) {
+      openExtensionDialog(extendButton.dataset.rentalExtend, extendButton.dataset.contractId);
+      return;
+    }
+    const returnButton = event.target.closest("[data-rental-return]");
+    if (returnButton) {
+      returnContractVehicle(returnButton.dataset.rentalReturn, returnButton.dataset.contractId);
+      return;
+    }
+    const card = event.target.closest("[data-open-contract]");
+    if (card) openContractDetail(card.dataset.openContract);
+  }
+  ["#contractList", "#homeActiveRentals", "#calendarList"].forEach(selector => {
+    $(selector).addEventListener("click", handleRentalCardClick);
   });
   $("#closeExtensionDialog").addEventListener("click",()=>$("#extensionDialog").close());
   $("#cancelExtension").addEventListener("click",()=>$("#extensionDialog").close());
@@ -1156,9 +1272,10 @@
     if (error) toast("Đăng xuất chưa thành công: " + dbErrorText(error));
   });
 
-  const now = new Date();
-  $("#todayText").textContent = now.toLocaleDateString("vi-VN", { weekday:"long", day:"numeric", month:"long" });
-  $("#todayDate").textContent = now.toLocaleDateString("vi-VN", { day:"2-digit", month:"2-digit" });
+  const now = new Date(), padDate = value => String(value).padStart(2, "0");
+  const todayDmy = `${padDate(now.getDate())}/${padDate(now.getMonth() + 1)}/${now.getFullYear()}`;
+  $("#todayText").textContent = `${now.toLocaleDateString("vi-VN", { weekday:"long" })}, ${todayDmy}`;
+  $("#todayDate").textContent = todayDmy;
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     window.addEventListener("load", () => navigator.serviceWorker.register("./service-worker.js").catch(() => {}));
   }
@@ -1186,6 +1303,7 @@
     if (/bucket not found/i.test(raw)) return { message: "Kho lưu trữ ảnh chưa được tạo trên Supabase." };
     if (/resource already exists|already exists/i.test(raw) && !/function/i.test(raw)) return { message: "Tệp này đã tồn tại, hãy thử lại." };
     if (/vehicle_model.*(column|schema cache)|column .*vehicle_model.*does not exist/i.test(raw)) return { message: "Database chưa có cột giá theo dòng xe. Hãy chạy file SUPABASE_MODEL_PRICE_RULES.sql trong Supabase SQL Editor." };
+    if (/v3_delete_contract/i.test(raw) && /Could not find the function|schema cache|does not exist/i.test(raw)) return { message: "Database chưa có chức năng xóa hợp đồng. Hãy chạy file SUPABASE_DELETE_CONTRACT.sql trong Supabase SQL Editor." };
     if (/Could not find the function|schema cache|does not exist/i.test(raw)) return { message: "Database chưa có hàm xử lý này. Hãy chạy file SUPABASE_CONTRACT_OPERATIONS.sql trong Supabase SQL Editor (xem README)." };
     if ((x = raw.match(/null value in column "([^"]+)"/i))) return { message: `Thiếu thông tin bắt buộc (${x[1]}).` };
     if (/invalid input syntax/i.test(raw)) return { message: "Dữ liệu nhập không đúng định dạng. Hãy kiểm tra lại các ô đã nhập." };
@@ -1275,6 +1393,7 @@
       for (const k of ["name", "vehicle_model", "min_billable_days", "max_billable_days", "daily_price", "effective_from", "effective_until", "notes"]) form.elements[k].value = rule[k] ?? "";
       form.elements.is_active.checked = !!rule.is_active;
     }
+    syncLocalizedDateDisplays(form);
     form.elements.vehicle_model.disabled = !!rule;
     $("#priceDialog").showModal();
   }
@@ -1330,31 +1449,122 @@
   $("#closePriceDialog").addEventListener("click", () => $("#priceDialog").close());
   $("#cancelPrice").addEventListener("click", () => $("#priceDialog").close());
 
-  // ======================= THỐNG KÊ & CHI PHÍ =======================
-  let statsRangeKey = "month", statsExpenses = [], editingExpenseId = null, statsSeq = 0;
-  function statsRangeFor(key) {
+  // ======================= THỐNG KÊ =======================
+  const EXPENSE_CATEGORIES = ["Ăn uống", "Phụ kiện xe", "Chi tiêu cá nhân", "Sửa xe", "Tiền điện nước", "Cước pin hàng tháng", "Khác"];
+  let statsRangeKey = "month", expenseRangeKey = "month", expenseRecords = [], editingExpenseId = null, statsSeq = 0, expenseSeq = 0;
+  function expenseCategoryLabel(value) {
+    const category = String(value || "").trim();
+    return EXPENSE_CATEGORIES.includes(category) ? category : "Khác";
+  }
+  function parseDateInput(value) {
+    const text = String(value || "").trim();
+    const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    const viMatch = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+    if (!isoMatch && !viMatch) return "";
+    const year = Number(isoMatch ? isoMatch[1] : viMatch[3]);
+    const month = Number(isoMatch ? isoMatch[2] : viMatch[2]);
+    const day = Number(isoMatch ? isoMatch[3] : viMatch[1]);
+    const date = new Date(year, month - 1, day);
+    if (year < 1000 || date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return "";
+    return `${year}-${pad2(month)}-${pad2(day)}`;
+  }
+  function localizedDateDisplayValue(value, type) {
+    if (!value) return "";
+    return type === "date" ? fmtDate(value) : formatContractDateTime(value);
+  }
+  function localizedDateInputValue(value, type) {
+    return type === "date" ? parseDateInput(value) : parseContractDateTime(value);
+  }
+  function syncLocalizedDateDisplay(picker) {
+    const display = picker && picker.dataset.dateDisplay ? document.getElementById(picker.dataset.dateDisplay) : null;
+    if (!display) return;
+    display.value = localizedDateDisplayValue(picker.value, picker.type);
+    picker.classList.toggle("is-empty", !picker.value);
+  }
+  function syncLocalizedDateDisplays(root) {
+    root.querySelectorAll(".localized-date-picker").forEach(syncLocalizedDateDisplay);
+  }
+  function bindLocalizedDateControls(root) {
+    root.querySelectorAll("input[data-date-display-for]").forEach(display => {
+      const picker = document.getElementById(display.dataset.dateDisplayFor);
+      if (!picker) throw new Error(`Không tìm thấy trường ngày #${display.dataset.dateDisplayFor}.`);
+      let syncingFromDisplay = false;
+      display.addEventListener("input", () => {
+        picker.value = localizedDateInputValue(display.value, picker.type);
+        picker.classList.toggle("is-empty", !picker.value);
+        syncingFromDisplay = true;
+        try { picker.dispatchEvent(new Event("input", { bubbles: true })); }
+        finally { syncingFromDisplay = false; }
+      });
+      display.addEventListener("blur", () => {
+        const value = localizedDateInputValue(display.value, picker.type);
+        if (value) display.value = localizedDateDisplayValue(value, picker.type);
+      });
+      const syncFromPicker = () => { if (!syncingFromDisplay) syncLocalizedDateDisplay(picker); };
+      picker.addEventListener("input", syncFromPicker);
+      picker.addEventListener("change", syncFromPicker);
+      syncLocalizedDateDisplay(picker);
+    });
+  }
+  bindLocalizedDateControls(document);
+  function dateRangeFor(key, fromSelector, toSelector) {
     const t = new Date(), y = t.getFullYear(), m = t.getMonth();
     if (key === "today") return [ymd(t), ymd(t)];
     if (key === "month") return [ymd(new Date(y, m, 1)), ymd(new Date(y, m + 1, 0))];
     if (key === "lastmonth") return [ymd(new Date(y, m - 1, 1)), ymd(new Date(y, m, 0))];
     if (key === "year") return [ymd(new Date(y, 0, 1)), ymd(new Date(y, 11, 31))];
-    return [$("#statsFrom").value, $("#statsTo").value];
+    return [parseDateInput($(fromSelector).value), parseDateInput($(toSelector).value)];
+  }
+  function statsRangeFor(key) { return dateRangeFor(key, "#statsFrom", "#statsTo"); }
+  function expenseRangeFor(key) { return dateRangeFor(key, "#expenseFrom", "#expenseTo"); }
+  function setDateInputValue(inputSelector, value, pickerSelector) {
+    const input = $(inputSelector);
+    input.value = input.type === "date" ? value : value ? fmtDate(value) : "";
+    input.classList.toggle("is-empty", !input.value);
+    syncLocalizedDateDisplay(input);
+    if (pickerSelector) {
+      const picker = $(pickerSelector);
+      picker.value = value;
+      picker.classList.toggle("is-empty", !picker.value);
+    }
+  }
+  function initializeRangeFields(fromSelector, toSelector, fromPickerSelector = null, toPickerSelector = null) {
+    if ($(fromSelector).value && $(toSelector).value) return;
+    const today = new Date();
+    setDateInputValue(fromSelector, ymd(new Date(today.getFullYear(), today.getMonth(), 1)), fromPickerSelector);
+    setDateInputValue(toSelector, ymd(today), toPickerSelector);
+  }
+  function bindExpenseDatePicker(inputSelector, pickerSelector) {
+    const input = $(inputSelector), picker = $(pickerSelector);
+    input.addEventListener("input", () => {
+      picker.value = parseDateInput(input.value);
+      picker.classList.toggle("is-empty", !picker.value);
+    });
+    input.addEventListener("blur", () => {
+      const value = parseDateInput(input.value);
+      if (value) input.value = fmtDate(value);
+    });
+    picker.addEventListener("change", () => {
+      input.value = picker.value ? fmtDate(picker.value) : "";
+      picker.classList.toggle("is-empty", !picker.value);
+    });
+  }
+  bindExpenseDatePicker("#expenseFrom", "#expenseFromPicker");
+  bindExpenseDatePicker("#expenseTo", "#expenseToPicker");
+  function expensePeriodLabel(from, to) {
+    if (!from || !to) return "Chọn khoảng ngày";
+    return from === to ? fmtDate(from) : `Từ ${fmtDate(from)} đến ${fmtDate(to)}`;
   }
   async function loadStats() {
     if (!db || !currentUser) return;
     const body = $("#statsBody"), seq = ++statsSeq;
     const [from, to] = statsRangeFor(statsRangeKey);
-    if (!from || !to || to < from) { body.innerHTML = '<div class="error-panel">Hãy chọn khoảng thời gian hợp lệ (ngày bắt đầu không sau ngày kết thúc).</div>'; $("#expenseList").innerHTML = ""; return; }
+    if (!from || !to || to < from) { body.innerHTML = '<div class="error-panel">Hãy chọn khoảng thời gian hợp lệ (ngày bắt đầu không sau ngày kết thúc).</div>'; return; }
     body.innerHTML = '<div class="loading-panel">Đang tải báo cáo...</div>';
-    const [rep, exp] = await Promise.all([
-      db.rpc("v3_report_summary", { p_from: from, p_to: to }),
-      db.from("expenses").select("id,expense_date,description,amount,category,notes").gte("expense_date", from).lte("expense_date", to).order("expense_date", { ascending: false }).order("created_at", { ascending: false })
-    ]);
+    const rep = await db.rpc("v3_report_summary", { p_from: from, p_to: to });
     if (seq !== statsSeq) return; // người dùng đã đổi khoảng thời gian trong lúc đang tải
     if (rep.error) { body.innerHTML = `<div class="error-panel">Không tải được báo cáo: ${moneySafeText(dbErrorText(rep.error))}</div>`; }
     else renderStats(rep.data, from, to);
-    statsExpenses = exp.data || [];
-    renderExpenses(exp.error);
   }
   function renderStats(r, from, to) {
     const n = k => Number(r[k] || 0);
@@ -1366,7 +1576,6 @@
     const chart = months.length ? `<div class="chart-bars">${months.map(m => `<div class="bar-col"><div class="bar-pair"><div class="bar in" style="height:${h(m.income)}px" title="Thu: ${formatMoney(m.income)}"></div><div class="bar out" style="height:${h(m.expense)}px" title="Chi: ${formatMoney(m.expense)}"></div></div><span>T${Number(m.month.slice(5))}</span></div>`).join("")}</div>
       <div class="chart-legend"><span><i style="background:var(--green)"></i>Thực thu tiền thuê</span><span><i style="background:var(--pink)"></i>Chi phí</span></div>` : "";
     const vehicles = (r.by_vehicle || []).map(v => `<div class="report-row"><div><b>${moneySafeText(v.vehicle_code)}</b><small>${moneySafeText([v.model, v.license_plate].filter(Boolean).join(" · "))} · ${v.rentals} lượt · ${v.days || 0} ngày</small></div><b>${formatMoney(v.value)}</b></div>`).join("");
-    const cats = (r.expenses_by_category || []).map(c => `<div class="report-row"><span>${moneySafeText(c.category)}</span><b>${formatMoney(c.total)}</b></div>`).join("");
     $("#statsBody").innerHTML = `
       <p class="report-note">Kỳ báo cáo: <b>${fmtDate(from)}</b> – <b>${fmtDate(to)}</b></p>
       <div class="report-grid">
@@ -1379,15 +1588,61 @@
       </div>
       <p class="report-note">Dòng tiền ròng trong kỳ (thu thuê + cọc nhận − cọc hoàn − hoàn khác − chi phí): <b>${formatMoney(netCash - n("expense_total"))}</b>. Doanh thu hợp đồng là giá trị phát sinh theo ngày ký; “thực thu” là tiền đã nhận thật. Xe đã trả được tính theo số ngày thực tế.</p>
       <div class="section-heading"><h2>6 tháng gần nhất</h2></div>${chart}
-      <div class="section-heading"><h2>Doanh thu theo xe</h2></div><div class="report-list">${vehicles || '<small class="muted">Chưa có lượt thuê trong kỳ.</small>'}</div>
-      <div class="section-heading"><h2>Chi phí theo nhóm</h2></div><div class="report-list">${cats || '<small class="muted">Chưa có chi phí trong kỳ.</small>'}</div>`;
+      <div class="section-heading"><h2>Doanh thu theo xe</h2></div><div class="report-list">${vehicles || '<small class="muted">Chưa có lượt thuê trong kỳ.</small>'}</div>`;
   }
-  function renderExpenses(error) {
+  async function loadExpenses() {
+    if (!db || !currentUser) return;
+    const seq = ++expenseSeq, [from, to] = expenseRangeFor(expenseRangeKey), host = $("#expenseList");
+    if (!from || !to || to < from) {
+      expenseRecords = [];
+      $("#expenseTotal").textContent = "—";
+      $("#expensePeriodSummary").textContent = "Khoảng ngày không hợp lệ";
+      $("#expenseCategoryCount").textContent = "—";
+      $("#expenseCategoryGroups").innerHTML = "";
+      $("#expenseResultCount").textContent = "";
+      const message = !from || !to
+        ? "Nhập đủ hai ngày theo định dạng dd/mm/yyyy."
+        : "Ngày bắt đầu không được sau ngày kết thúc.";
+      host.innerHTML = `<div class="error-panel">${message}</div>`;
+      return;
+    }
+    $("#expensePeriodSummary").textContent = expensePeriodLabel(from, to);
+    host.innerHTML = '<div class="loading-panel">Đang tải chi phí...</div>';
+    const { data, error } = await db.from("expenses")
+      .select("id,expense_date,description,amount,category,notes")
+      .gte("expense_date", from).lte("expense_date", to)
+      .order("expense_date", { ascending: false }).order("created_at", { ascending: false });
+    if (seq !== expenseSeq) return;
+    expenseRecords = data || [];
+    renderExpenses(error, from, to);
+  }
+  function renderExpenses(error, from, to) {
     const host = $("#expenseList");
-    if (error) { host.innerHTML = `<div class="error-panel">Không tải được chi phí: ${moneySafeText(error.message)}</div>`; return; }
-    host.innerHTML = statsExpenses.map(e => `<div class="expense-row"><div><b>${moneySafeText(e.description)}</b><small>${fmtDate(e.expense_date)}${e.category ? " · " + moneySafeText(e.category) : ""}${e.notes ? " · " + moneySafeText(e.notes) : ""}</small>
-      <div class="price-actions"><button class="icon-act" data-exp-edit="${e.id}" title="Chỉnh sửa" aria-label="Chỉnh sửa chi phí">${ICON.edit}</button><button class="icon-act danger" data-exp-delete="${e.id}" title="Xóa" aria-label="Xóa chi phí">${ICON.trash}</button></div></div><div class="expense-amount">${formatMoney(e.amount)}</div></div>`).join("")
-      || '<small class="muted">Chưa có chi phí trong kỳ. Bấm “＋ Chi phí” để thêm.</small>';
+    if (error) {
+      $("#expenseTotal").textContent = "—";
+      $("#expenseCategoryCount").textContent = "—";
+      $("#expenseCategoryGroups").innerHTML = "";
+      $("#expenseResultCount").textContent = "";
+      host.innerHTML = `<div class="error-panel">Không tải được chi phí: ${moneySafeText(dbErrorText(error))}</div>`;
+      return;
+    }
+    const categoryTotals = new Map();
+    expenseRecords.forEach(expense => {
+      const category = expenseCategoryLabel(expense.category);
+      categoryTotals.set(category, (categoryTotals.get(category) || 0) + Number(expense.amount || 0));
+    });
+    const categories = [...categoryTotals].sort((a, b) => b[1] - a[1]);
+    const total = expenseRecords.reduce((sum, expense) => sum + Number(expense.amount || 0), 0);
+    $("#expenseTotal").textContent = formatMoney(total);
+    $("#expensePeriodSummary").textContent = expensePeriodLabel(from, to);
+    $("#expenseCategoryCount").textContent = `${categories.length} nhóm`;
+    $("#expenseCategoryGroups").innerHTML = categories.map(([category, amount]) =>
+      `<div class="expense-category-row"><span>${moneySafeText(category)}</span><b>${formatMoney(amount)}</b></div>`
+    ).join("") || '<p class="muted expense-categories-empty">Chưa có chi phí trong khoảng ngày này.</p>';
+    $("#expenseResultCount").textContent = `${expenseRecords.length} khoản`;
+    host.innerHTML = expenseRecords.map(e => `<div class="expense-row"><div><b>${moneySafeText(e.description)}</b><small>${fmtDate(e.expense_date)} · ${moneySafeText(expenseCategoryLabel(e.category))}${e.notes ? " · " + moneySafeText(e.notes) : ""}</small>
+      <div class="price-actions"><button class="icon-act" data-exp-edit="${moneySafeText(e.id)}" title="Chỉnh sửa" aria-label="Chỉnh sửa chi phí">${ICON.edit}</button><button class="icon-act danger" data-exp-delete="${moneySafeText(e.id)}" title="Xóa" aria-label="Xóa chi phí">${ICON.trash}</button></div></div><div class="expense-amount">${formatMoney(e.amount)}</div></div>`).join("")
+      || '<div class="empty-panel"><b>Chưa có khoản chi nào</b><p>Thử đổi khoảng ngày hoặc ghi nhận một khoản chi mới.</p></div>';
   }
   function openExpenseDialog(exp = null) {
     editingExpenseId = exp?.id || null;
@@ -1395,7 +1650,22 @@
     $("#expenseDialogTitle").textContent = exp ? "Chỉnh sửa chi phí" : "Thêm chi phí";
     $("#expenseFormMessage").textContent = "";
     form.elements.expense_date.value = exp ? String(exp.expense_date).slice(0, 10) : ymd(new Date());
-    if (exp) { form.elements.description.value = exp.description || ""; form.elements.amount.value = exp.amount ?? ""; form.elements.category.value = exp.category || ""; form.elements.notes.value = exp.notes || ""; }
+    syncLocalizedDateDisplay(form.elements.expense_date);
+    const category = form.elements.category;
+    category.querySelectorAll("[data-legacy-category]").forEach(option => option.remove());
+    if (exp) {
+      form.elements.description.value = exp.description || "";
+      form.elements.amount.value = exp.amount ?? "";
+      if (exp.category && !EXPENSE_CATEGORIES.includes(exp.category)) {
+        const option = document.createElement("option");
+        option.value = exp.category;
+        option.textContent = `Nhóm đã lưu: ${exp.category}`;
+        option.dataset.legacyCategory = "true";
+        category.append(option);
+      }
+      category.value = exp.category || "";
+      form.elements.notes.value = exp.notes || "";
+    }
     $("#expenseDialog").showModal();
   }
   $("#expenseForm").addEventListener("submit", async event => {
@@ -1406,19 +1676,24 @@
     if (!payload.description) { msg.textContent = "Vui lòng nhập nội dung chi phí."; return; }
     if (!Number.isFinite(payload.amount) || payload.amount <= 0) { msg.textContent = "Số tiền phải lớn hơn 0."; return; }
     if (!payload.expense_date) { msg.textContent = "Vui lòng chọn ngày chi."; return; }
+    const keepsSavedCategory = editingExpenseId && expenseRecords.some(expense => String(expense.id) === String(editingExpenseId) && expense.category === payload.category);
+    if (!payload.category || (!EXPENSE_CATEGORIES.includes(payload.category) && !keepsSavedCategory)) {
+      msg.textContent = "Vui lòng chọn một trong các nhóm chi phí.";
+      return;
+    }
     const button = $("#saveExpense"); button.disabled = true;
     const result = editingExpenseId ? await db.from("expenses").update(payload).eq("id", editingExpenseId) : await db.from("expenses").insert(payload);
     button.disabled = false;
     if (result.error) { msg.textContent = "Không lưu được: " + dbErrorText(result.error); return; }
-    $("#expenseDialog").close(); toast(editingExpenseId ? "Đã cập nhật chi phí." : "Đã thêm chi phí."); loadStats();
+    $("#expenseDialog").close(); toast(editingExpenseId ? "Đã cập nhật chi phí." : "Đã thêm chi phí."); loadExpenses();
   });
   $("#expenseList").addEventListener("click", async event => {
     const edit = event.target.closest("[data-exp-edit]"), del = event.target.closest("[data-exp-delete]");
-    if (edit) openExpenseDialog(statsExpenses.find(e => e.id === edit.dataset.expEdit));
+    if (edit) openExpenseDialog(expenseRecords.find(e => String(e.id) === edit.dataset.expEdit));
     if (del) {
       if (!(await confirmAction({ title: "Xóa khoản chi phí?", message: "Khoản chi phí này sẽ bị xóa vĩnh viễn và không tính vào báo cáo nữa.", confirmText: "Xóa", danger: true }))) return;
       const { error } = await db.from("expenses").delete().eq("id", del.dataset.expDelete);
-      if (error) toast("Không xóa được: " + dbErrorText(error)); else { toast("Đã xóa chi phí."); loadStats(); }
+      if (error) toast("Không xóa được: " + dbErrorText(error)); else { toast("Đã xóa chi phí."); loadExpenses(); }
     }
   });
   $("#addExpense").addEventListener("click", () => openExpenseDialog());
@@ -1429,10 +1704,19 @@
     statsRangeKey = b.dataset.range;
     document.querySelectorAll("#statsRange .filter-chip").forEach(x => x.classList.toggle("active", x === b));
     $("#statsCustom").classList.toggle("hidden", statsRangeKey !== "custom");
-    if (statsRangeKey === "custom") { if (!$("#statsFrom").value) { const t = new Date(); $("#statsFrom").value = ymd(new Date(t.getFullYear(), t.getMonth(), 1)); $("#statsTo").value = ymd(t); } }
+    if (statsRangeKey === "custom") initializeRangeFields("#statsFrom", "#statsTo");
     else loadStats();
   });
   $("#statsApply").addEventListener("click", loadStats);
+  $("#expenseRange").addEventListener("click", event => {
+    const button = event.target.closest("[data-expense-range]"); if (!button) return;
+    expenseRangeKey = button.dataset.expenseRange;
+    document.querySelectorAll("#expenseRange .filter-chip").forEach(item => item.classList.toggle("active", item === button));
+    $("#expenseCustom").classList.toggle("hidden", expenseRangeKey !== "custom");
+    if (expenseRangeKey === "custom") initializeRangeFields("#expenseFrom", "#expenseTo", "#expenseFromPicker", "#expenseToPicker");
+    else loadExpenses();
+  });
+  $("#expenseApply").addEventListener("click", loadExpenses);
 
   // ======================= V3.5: GIÁ TỰ ĐỘNG, ẢNH HỢP ĐỒNG, ẢNH NÉN, GỢI Ý TIỀN =======================
   const MAX_CONTRACT_PHOTOS = 4;
@@ -1440,8 +1724,8 @@
   const billableDaysOf = (startMs, endMs) => endMs <= startMs ? 0 : Math.max(1, Math.floor((endMs - startMs) / 86400000));
 
   // Cùng thứ tự ưu tiên với database: dòng xe, loại xe, sau đó giá chung.
-  function autoRule(vehicleModel, vehicleType, days, dateStr) {
-    const live = contractPriceRules.filter(r => r.is_active && r.min_billable_days <= days && (r.max_billable_days == null || r.max_billable_days >= days)
+  function autoRule(vehicleModel, vehicleType, days, dateStr, rules = contractPriceRules) {
+    const live = rules.filter(r => r.is_active && r.min_billable_days <= days && (r.max_billable_days == null || r.max_billable_days >= days)
       && (!r.effective_from || r.effective_from <= dateStr) && (!r.effective_until || r.effective_until >= dateStr));
     const model = (vehicleModel || "").trim();
     const modelRules = model ? live.filter(r => (r.vehicle_model || "").trim() === model) : [];
@@ -1558,7 +1842,7 @@
 
   // ======================= DANH SÁCH HỢP ĐỒNG THEO TRẠNG THÁI =======================
   let contractFilter = "all", contractGroupsCache = [];
-  const formatDateFull = value => { if (!value) return "—"; const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
+  const formatDateFull = value => { if (!value) return "—"; const d = new Date(value); return Number.isNaN(d.getTime()) ? "—" : formatDateTimeParts(d); };
   function groupState(g) {
     const status = (g.contract || {}).status;
     if (status === "completed") return "returned";
@@ -1592,43 +1876,139 @@
     const reminderAction = shouldRemind
       ? `<a class="whatsapp-reminder" href="https://wa.me/${waPhone}?text=${encodeURIComponent(reminderMessage)}" target="_blank" rel="noopener noreferrer" aria-label="Soạn tin nhắc hạn trả cho ${moneySafeText(customer.full_name || "khách hàng")} qua WhatsApp">Soạn tin WhatsApp <span aria-hidden="true">↗</span></a>`
       : "";
+    const activeVehicles = contract.status === "active" ? group.vehicles.filter(vehicle => vehicle.status === "active") : [];
+    const quickActions = activeVehicles.length
+      ? `<div class="rental-quick-actions" aria-label="Thao tác nhanh theo xe">${activeVehicles.map(item => {
+          const vehicle = item.vehicle || {}, name = vehicle.vehicle_code || "Xe";
+          return `<div class="rental-quick-row"><span class="rental-quick-name">${moneySafeText(name)}</span><div class="rental-quick-buttons">
+            <button type="button" class="rental-quick-action rental-action-extend" data-rental-extend="${moneySafeText(item.id)}" data-contract-id="${moneySafeText(group.id)}" aria-label="Gia hạn ${moneySafeText(name)}">Gia hạn</button>
+            <button type="button" class="rental-quick-action rental-action-return" data-rental-return="${moneySafeText(item.id)}" data-contract-id="${moneySafeText(group.id)}" aria-label="Trả ${moneySafeText(name)}">Trả xe</button>
+          </div></div>`;
+        }).join("")}</div>`
+      : "";
     return `<article class="rental-card">
       <button type="button" class="rental-card-button" data-open-contract="${group.id}">
         <div class="rental-card-top"><div><div class="rental-code">${moneySafeText(contract.contract_code || "Hợp đồng")}</div><div class="rental-customer">${moneySafeText(customer.full_name || "Khách chưa có tên")}</div><small class="rental-phone">${moneySafeText(customer.phone || "")}</small></div><span class="due-tag ${state.cls}">${state.label}</span></div>
         <div class="rental-vehicle">🛵 ${moneySafeText(names.join(" / ") || "Chưa có thông tin xe")}</div>
         <div class="rental-due"><span>${line}</span><span class="detail-hint">Chi tiết →</span></div>
-      </button>${reminderAction}</article>`;
+      </button>${quickActions}${reminderAction}</article>`;
   }
   // ======================= GIA HẠN: ngày trả mới = ngày trả cũ + số ngày =======================
-  let extState = { oldReturn: null, rate: 0, touched: false };
+  let extState = { ready: false, oldReturn: null, start: null, rate: 0, touched: false };
+  let extensionLoadSeq = 0;
   function updateExtensionPreview() {
     const form = $("#extensionForm"), days = Number(form.elements.additional_days.value);
-    const valid = extState.oldReturn && Number.isInteger(days) && days >= 1;
-    if (valid) {
-      const nd = new Date(extState.oldReturn.getTime() + days * 86400000);
-      form.elements.new_return_at.value = nd.toISOString(); $("#extNewReturn").textContent = formatDateFull(nd);
-      if (!extState.touched && extState.rate > 0) { form.elements.additional_amount.value = String(extState.rate * days); showMoneyHint(form.elements.additional_amount); }
-    } else { form.elements.new_return_at.value = ""; $("#extNewReturn").textContent = "—"; }
-    $("#extAmountHint").textContent = valid && extState.rate > 0 ? `Gợi ý theo giá thuê hiện tại: ${formatMoney(extState.rate)}/ngày × ${days} ngày = ${formatMoney(extState.rate * days)} (bạn có thể sửa).` : "";
+    const valid = extState.ready && extState.oldReturn && extState.start && Number.isInteger(days) && days >= 1;
+    if (!valid) {
+      form.elements.new_return_at.value = "";
+      $("#extNewReturn").textContent = "—";
+      return;
+    }
+    const newReturn = new Date(extState.oldReturn.getTime() + days * 86400000);
+    const totalDays = billableDaysOf(extState.start.getTime(), newReturn.getTime());
+    const pricing = autoRule(extState.model, extState.vehicleType, totalDays, ymd(extState.start), extState.priceRules);
+    form.elements.new_return_at.value = newReturn.toISOString();
+    $("#extNewReturn").textContent = formatDateFull(newReturn);
+    if (pricing.conflict) {
+      $("#extAmountHint").textContent = `Có nhiều bảng giá phù hợp với tổng ${totalDays} ngày. Hãy nhập thủ công khoản tăng thêm hoặc xử lý bảng giá trùng.`;
+      $("#extBalanceHint").textContent = "";
+      $("#saveExtension").disabled = !extState.touched;
+      return;
+    }
+    const dailyRate = pricing.rule ? Number(pricing.rule.daily_price) : extState.rate;
+    if (!Number.isFinite(dailyRate) || dailyRate <= 0) {
+      $("#extAmountHint").textContent = `Chưa có giá phù hợp cho tổng ${totalDays} ngày. Hãy nhập thủ công khoản tăng thêm.`;
+      $("#extBalanceHint").textContent = "";
+      $("#saveExtension").disabled = !extState.touched;
+      return;
+    }
+    const targetTotal = dailyRate * totalDays;
+    const rawAdditionalAmount = targetTotal - extState.currentVehicleTotal;
+    const additionalAmount = Math.max(0, rawAdditionalAmount);
+    if (!extState.touched) {
+      form.elements.additional_amount.value = String(additionalAmount);
+      showMoneyHint(form.elements.additional_amount);
+    }
+    const enteredAmount = Number(form.elements.additional_amount.value || 0);
+    const balanceAfterExtension = Math.max(0, extState.contractTotal + enteredAmount - extState.netPaid);
+    const pricingSource = pricing.rule ? `Bảng giá “${pricing.rule.name}”` : "giữ đơn giá đã áp dụng";
+    const discountNote = rawAdditionalAmount < 0 ? " Giá mới thấp hơn tiền đã ghi nhận trước; hệ thống không tự giảm khoản cũ." : "";
+    $("#extAmountHint").textContent = `${pricingSource}: ${formatMoney(dailyRate)}/ngày × ${totalDays} ngày = ${formatMoney(targetTotal)}. Đã ghi nhận cho xe: ${formatMoney(extState.currentVehicleTotal)}.${discountNote}`;
+    $("#extBalanceHint").textContent = `Tăng thêm: ${formatMoney(enteredAmount)} · Công nợ hợp đồng sau gia hạn (đã trừ khoản thu): ${formatMoney(balanceAfterExtension)}.`;
+    $("#saveExtension").disabled = false;
   }
-  function openExtensionDialog(contractVehicleId, contractId, currentReturn, start, rate, name) {
+  async function openExtensionDialog(contractVehicleId, contractId) {
+    const requestId = ++extensionLoadSeq;
     const form = $("#extensionForm"); form.reset();
-    const old = currentReturn ? new Date(currentReturn) : new Date();
-    extState = { oldReturn: old, rate: Number(rate) || 0, touched: false };
-    $("#extVehicleName").textContent = name || "Xe"; $("#extStart").textContent = formatDateFull(start); $("#extOldReturn").textContent = formatDateFull(old);
-    form.elements.additional_days.value = "1"; form.elements.additional_amount.value = "0";
+    extState = { ready: false, oldReturn: null, start: null, rate: 0, touched: false };
+    form.elements.additional_days.disabled = true;
+    form.elements.additional_amount.disabled = true;
+    form.elements.additional_days.value = "1";
+    form.elements.additional_amount.value = "0";
     $("#extensionContractVehicleId").value = contractVehicleId; $("#extensionContractId").value = contractId;
-    $("#extensionMessage").textContent = ""; updateExtensionPreview(); $("#extensionDialog").showModal();
+    $("#extVehicleName").textContent = "Đang tải thông tin xe…";
+    $("#extStart").textContent = "—";
+    $("#extOldReturn").textContent = "—";
+    $("#extAmountHint").textContent = "Đang tính giá theo tổng số ngày thuê…";
+    $("#extBalanceHint").textContent = "";
+    $("#extensionMessage").textContent = "";
+    $("#saveExtension").disabled = true;
+    form.querySelector(".money-hint")?.remove();
+    $("#extensionDialog").showModal();
+
+    try {
+      const [vehicleRes, vehiclesRes, paymentsRes, priceRulesRes] = await Promise.all([
+        db.from("contract_vehicles").select("id,contract_id,rental_start_at,planned_return_at,daily_rate,line_total,status,vehicle:vehicles(vehicle_code,model,vehicle_type)").eq("id", contractVehicleId).eq("contract_id", contractId).single(),
+        db.from("contract_vehicles").select("id,status,line_total").eq("contract_id", contractId),
+        db.from("payments").select("direction,amount").eq("contract_id", contractId),
+        db.from("price_rules").select("id,name,vehicle_model,vehicle_type,min_billable_days,max_billable_days,daily_price,effective_from,effective_until,is_active").eq("is_active", true)
+      ]);
+      const queryError = vehicleRes.error || vehiclesRes.error || paymentsRes.error || priceRulesRes.error;
+      if (queryError) throw queryError;
+      const contractVehicles = vehiclesRes.data || [];
+      if (!vehicleRes.data || vehicleRes.data.status !== "active" || !contractVehicles.length) throw new Error("Xe không còn trong lượt thuê đang hoạt động.");
+      const contractVehicleIds = contractVehicles.map(vehicle => vehicle.id);
+      const extensionsRes = await db.from("extensions").select("contract_vehicle_id,additional_amount").in("contract_vehicle_id", contractVehicleIds);
+      if (extensionsRes.error) throw extensionsRes.error;
+      if (requestId !== extensionLoadSeq || !$("#extensionDialog").open) return;
+
+      const extensionTotals = new Map();
+      (extensionsRes.data || []).forEach(extension => extensionTotals.set(extension.contract_vehicle_id, (extensionTotals.get(extension.contract_vehicle_id) || 0) + Number(extension.additional_amount || 0)));
+      const vehicle = vehicleRes.data, vehicleInfo = vehicle.vehicle || {};
+      const startDate = new Date(vehicle.rental_start_at), oldReturn = new Date(vehicle.planned_return_at);
+      if (Number.isNaN(startDate.getTime()) || Number.isNaN(oldReturn.getTime())) throw new Error("Ngày thuê hoặc hạn trả hiện tại không hợp lệ.");
+      const currentVehicleTotal = Number(vehicle.line_total || 0) + (extensionTotals.get(vehicle.id) || 0);
+      const contractTotal = contractVehicles.reduce((sum, item) => sum + Number(item.line_total || 0) + (item.status === "returned" ? 0 : (extensionTotals.get(item.id) || 0)), 0);
+      const netPaid = (paymentsRes.data || []).reduce((sum, payment) => sum + (payment.direction === "in" ? Number(payment.amount || 0) : -Number(payment.amount || 0)), 0);
+      extState = {
+        ready: true, oldReturn, start: startDate, rate: Number(vehicle.daily_rate) || 0, touched: false,
+        model: vehicleInfo.model || "", vehicleType: vehicleInfo.vehicle_type || "",
+        currentVehicleTotal, contractTotal, netPaid, priceRules: priceRulesRes.data || []
+      };
+      $("#extVehicleName").textContent = vehicleInfo.vehicle_code || "Xe";
+      $("#extStart").textContent = formatDateFull(vehicle.rental_start_at);
+      $("#extOldReturn").textContent = formatDateFull(vehicle.planned_return_at);
+      form.elements.additional_days.disabled = false;
+      form.elements.additional_amount.disabled = false;
+      updateExtensionPreview();
+    } catch (error) {
+      if (requestId !== extensionLoadSeq || !$("#extensionDialog").open) return;
+      $("#extensionMessage").textContent = "Không thể tính giá gia hạn: " + (error?.message ? dbErrorText(error) : String(error));
+      $("#extAmountHint").textContent = "";
+      $("#saveExtension").disabled = true;
+    }
   }
   $("#extensionForm").elements.additional_days.addEventListener("input", updateExtensionPreview);
-  $("#extensionForm").elements.additional_amount.addEventListener("input", () => { extState.touched = true; });
+  $("#extensionForm").elements.additional_amount.addEventListener("input", () => { extState.touched = true; updateExtensionPreview(); });
   $("#extensionForm").addEventListener("submit", async event => {
     event.preventDefault(); const form = event.currentTarget, msg = $("#extensionMessage");
     const contractVehicleId = form.elements.contract_vehicle_id.value, contractId = form.elements.contract_id.value;
     const days = Number(form.elements.additional_days.value), amount = Number(form.elements.additional_amount.value || 0);
+    if (!extState.ready) { msg.textContent = "Chưa tải đủ dữ liệu để tính giá gia hạn."; return; }
     if (!Number.isInteger(days) || days < 1) { msg.textContent = "Số ngày gia hạn phải là số nguyên từ 1 trở lên."; return; }
     if (!Number.isFinite(amount) || amount < 0) { msg.textContent = "Số tiền gia hạn không hợp lệ."; return; }
     const newDate = new Date(extState.oldReturn.getTime() + days * 86400000);
+    if (Number.isNaN(newDate.getTime())) { msg.textContent = "Ngày trả mới không hợp lệ."; return; }
     const button = $("#saveExtension"); button.disabled = true;
     const { error } = await db.rpc("v3_extend_contract_vehicle", { p_contract_vehicle_id: contractVehicleId, p_new_return_at: newDate.toISOString(), p_additional_days: days, p_additional_amount: amount });
     button.disabled = false;
@@ -1675,9 +2055,25 @@
 
   // ---- Ngày thuê ⇄ Hạn trả ⇄ Tổng số ngày (tạo hợp đồng) ----
   let lastDateEdit = "days";
+  function formatContractDateTime(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(value || ""));
+    return match ? `${match[3]}/${match[2]}/${match[1]} ${match[4]}:${match[5]}` : "";
+  }
+  function parseContractDateTime(value) {
+    const match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})$/.exec(String(value || "").trim());
+    if (!match) return "";
+    const day = Number(match[1]), month = Number(match[2]), year = Number(match[3]);
+    const hour = Number(match[4]), minute = Number(match[5]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (year < 1000 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day || hour > 23 || minute > 59) return "";
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  }
   function syncReturnFromDays() {
     const f = $("#contractForm").elements, s = new Date(f.rental_start_at.value), days = Number(f.total_days.value);
-    if (!Number.isNaN(s.getTime()) && Number.isInteger(days) && days >= 1) f.planned_return_at.value = localDateTimeValue(new Date(s.getTime() + days * 86400000));
+    if (!Number.isNaN(s.getTime()) && Number.isInteger(days) && days >= 1) {
+      f.planned_return_at.value = localDateTimeValue(new Date(s.getTime() + days * 86400000));
+      $("#plannedReturnAtDisplay").value = formatContractDateTime(f.planned_return_at.value);
+    }
     refreshVehicleHints();
   }
   function syncDaysFromReturn() {
@@ -1685,8 +2081,34 @@
     if (!Number.isNaN(s.getTime()) && !Number.isNaN(e.getTime()) && e.getTime() > s.getTime()) f.total_days.value = String(billableDaysOf(s.getTime(), e.getTime()));
     refreshVehicleHints();
   }
-  $("#rentalStartAt").addEventListener("input", () => { if (lastDateEdit === "return") syncDaysFromReturn(); else syncReturnFromDays(); });
-  $("#plannedReturnAt").addEventListener("input", () => { lastDateEdit = "return"; syncDaysFromReturn(); });
+  $("#rentalStartAt").addEventListener("input", () => {
+    $("#rentalStartAtDisplay").value = formatContractDateTime($("#rentalStartAt").value);
+    if (lastDateEdit === "return") syncDaysFromReturn(); else syncReturnFromDays();
+  });
+  $("#plannedReturnAt").addEventListener("input", () => {
+    $("#plannedReturnAtDisplay").value = formatContractDateTime($("#plannedReturnAt").value);
+    lastDateEdit = "return"; syncDaysFromReturn();
+  });
+  $("#rentalStartAtDisplay").addEventListener("input", () => {
+    const value = parseContractDateTime($("#rentalStartAtDisplay").value);
+    $("#rentalStartAt").value = value;
+    if (!value) { refreshVehicleHints(); return; }
+    if (lastDateEdit === "return") syncDaysFromReturn(); else syncReturnFromDays();
+  });
+  $("#plannedReturnAtDisplay").addEventListener("input", () => {
+    const value = parseContractDateTime($("#plannedReturnAtDisplay").value);
+    $("#plannedReturnAt").value = value;
+    if (!value) { refreshVehicleHints(); return; }
+    lastDateEdit = "return"; syncDaysFromReturn();
+  });
+  $("#rentalStartAtDisplay").addEventListener("blur", () => {
+    const value = parseContractDateTime($("#rentalStartAtDisplay").value);
+    if (value) $("#rentalStartAtDisplay").value = formatContractDateTime(value);
+  });
+  $("#plannedReturnAtDisplay").addEventListener("blur", () => {
+    const value = parseContractDateTime($("#plannedReturnAtDisplay").value);
+    if (value) $("#plannedReturnAtDisplay").value = formatContractDateTime(value);
+  });
   $("#totalDays").addEventListener("input", () => { lastDateEdit = "days"; syncReturnFromDays(); });
 
   // ---- Tìm kiếm + sắp xếp theo hoạt động mới nhất ----
@@ -1756,14 +2178,18 @@
     $("#homeSearchClear").classList.toggle("hidden", !q);
     const filtering = !!(q.trim() || from || to);
     const list = sortByActivity(homeGroupsCache.filter(g => groupMatches(g, { q, from, to, basis })));
-    $("#homeSearchInfo").textContent = filtering ? `Tìm thấy ${list.length}/${homeGroupsCache.length} hợp đồng đang thuê.` : "";
+    const dateRange = from && to ? `${fmtDate(from)} – ${fmtDate(to)}` : (from || to ? fmtDate(from || to) : "");
+    $("#homeDateFilterSummary").textContent = dateRange
+      ? `${basis === "due" ? "Ngày dự kiến trả" : "Ngày bắt đầu thuê"} · ${dateRange}`
+      : "Chưa lọc theo ngày";
+    $("#homeSearchInfo").textContent = filtering ? `Tìm thấy ${list.length}/${homeGroupsCache.length} hợp đồng đang thuê.` : `${list.length} hợp đồng đang hoạt động.`;
     if (!homeGroupsCache.length) { host.innerHTML = '<div class="empty-panel home-empty"><div class="empty-icon">📄</div><b>Chưa có lượt thuê đang hoạt động</b><p>Khi tạo hợp đồng và giao xe cho khách, thông tin sẽ tự xuất hiện tại đây.</p></div>'; return; }
     host.innerHTML = list.length ? list.map(renderRentalCard).join("") : '<div class="empty-panel home-empty"><div class="empty-icon">🔍</div><b>Không tìm thấy hợp đồng phù hợp</b><p>Thử đổi từ khóa hoặc khoảng ngày.</p></div>';
   }
   ["#homeSearch", "#homeDateFrom", "#homeDateTo"].forEach(s => $(s).addEventListener("input", renderHomeList));
   $("#homeDateBasis").addEventListener("change", renderHomeList);
   $("#homeSearchClear").addEventListener("click", () => { $("#homeSearch").value = ""; renderHomeList(); $("#homeSearch").focus(); });
-  $("#homeSearchReset").addEventListener("click", () => { $("#homeSearch").value = ""; $("#homeDateFrom").value = ""; $("#homeDateTo").value = ""; $("#homeDateBasis").value = "start"; renderHomeList(); });
+  $("#homeSearchReset").addEventListener("click", () => { $("#homeSearch").value = ""; $("#homeDateFrom").value = ""; $("#homeDateTo").value = ""; syncLocalizedDateDisplay($("#homeDateFrom")); syncLocalizedDateDisplay($("#homeDateTo")); $("#homeDateBasis").value = "start"; $("#homeDateFilter").open = false; renderHomeList(); });
 
   window.setInterval(() => {
     if (homeGroupsCache.length) renderDueReminderPanel();
@@ -1810,10 +2236,6 @@
   });
   $("#calendarCreateContract").addEventListener("click", openContractDialog);
   $("#quickCreateContract").addEventListener("click", openContractDialog);
-  $("#calendarList").addEventListener("click", event => {
-    const card = event.target.closest("[data-open-contract]");
-    if (card) openContractDetail(card.dataset.openContract);
-  });
 
   // ---- Trang Hợp đồng: tìm kiếm + dropdown trạng thái ----
   const CONTRACT_STATE_LABEL = { all: "Tất cả", renting: "Đang thuê", soon: "Sắp hết hạn", overdue: "Quá hạn", returned: "Đã trả" };
@@ -1850,10 +2272,11 @@
       <label>Ghi chú<textarea name="notes" rows="3">${esc(contract.notes || "")}</textarea></label>
       <h3 class="form-sub">Xe và thời gian thuê</h3>
       ${editCtx.vehicles.map(v => { const car = v.vehicle || {}; return `<div class="edit-vehicle-card"><b>${esc(car.vehicle_code || "Xe")}${car.license_plate ? " · " + esc(car.license_plate) : ""} <small>(${v.status === "active" ? "đang thuê" : "đã trả"})</small></b>
-        <label>Ngày bắt đầu thuê<input name="start_${v.id}" type="datetime-local" value="${dt(v.rental_start_at)}" required></label>
-        ${v.status === "active" ? `<label>Hạn trả dự kiến<input name="ret_${v.id}" type="datetime-local" value="${dt(v.planned_return_at)}" required></label>` : `<small class="muted">Đã trả: ${formatDateFull(v.actual_return_at)}</small>`}
+        <label>Ngày bắt đầu thuê<span class="localized-date-control"><input type="text" id="startDisplay_${v.id}" data-date-display-for="startPicker_${v.id}" class="localized-date-display" placeholder="dd/mm/yyyy HH:mm" autocomplete="off" maxlength="16" required><span class="expense-date-icon" aria-hidden="true">▦</span><input name="start_${v.id}" id="startPicker_${v.id}" data-date-display="startDisplay_${v.id}" class="localized-date-picker" type="datetime-local" value="${dt(v.rental_start_at)}"></span></label>
+        ${v.status === "active" ? `<label>Hạn trả dự kiến<span class="localized-date-control"><input type="text" id="returnDisplay_${v.id}" data-date-display-for="returnPicker_${v.id}" class="localized-date-display" placeholder="dd/mm/yyyy HH:mm" autocomplete="off" maxlength="16" required><span class="expense-date-icon" aria-hidden="true">▦</span><input name="ret_${v.id}" id="returnPicker_${v.id}" data-date-display="returnDisplay_${v.id}" class="localized-date-picker" type="datetime-local" value="${dt(v.planned_return_at)}"></span></label>` : `<small class="muted">Đã trả: ${formatDateFull(v.actual_return_at)}</small>`}
         <label>Giá thuê mỗi ngày (₫)<input name="rate_${v.id}" type="number" min="0" step="1000" value="${Number(v.daily_rate || 0)}" required></label></div>`; }).join("")}
       <small class="field-help">Sửa ngày hoặc giá sẽ tính lại số ngày và thành tiền của xe đó.</small>`;
+    bindLocalizedDateControls($("#editContractBody"));
     $("#editContractDialog").showModal();
   }
   $("#closeEditContract").addEventListener("click", () => $("#editContractDialog").close());
@@ -1947,8 +2370,10 @@
       const f = form.elements, errs = [];
       if (customerMode === "none" || (customerMode === "existing" && !$("#customerId").value)) errs.push({ el: $("#customerSearch"), msg: "Hãy tìm và chọn khách hàng có sẵn, hoặc bấm “＋ Thêm khách hàng mới”." });
       const s = new Date(f.rental_start_at.value), t = contractTiming();
-      if (f.rental_start_at.value && !Number.isNaN(s.getTime()) && s.getTime() > Date.now() + 5 * 60000) errs.push({ el: f.rental_start_at, msg: "Ngày bắt đầu thuê không được ở tương lai." });
-      else if (f.rental_start_at.value && f.planned_return_at.value && !t.ok) errs.push({ el: f.planned_return_at, msg: "Hạn trả phải sau ngày bắt đầu thuê." });
+      if (!f.rental_start_at.value && $("#rentalStartAtDisplay").value.trim()) errs.push({ el: $("#rentalStartAtDisplay"), msg: "Ngày bắt đầu không hợp lệ. Dùng định dạng dd/mm/yyyy hh:mm." });
+      if (!f.planned_return_at.value && $("#plannedReturnAtDisplay").value.trim()) errs.push({ el: $("#plannedReturnAtDisplay"), msg: "Hạn trả không hợp lệ. Dùng định dạng dd/mm/yyyy hh:mm." });
+      if (f.rental_start_at.value && !Number.isNaN(s.getTime()) && s.getTime() > Date.now() + 5 * 60000) errs.push({ el: $("#rentalStartAtDisplay"), msg: "Ngày bắt đầu thuê không được ở tương lai." });
+      else if (f.rental_start_at.value && f.planned_return_at.value && !t.ok) errs.push({ el: $("#plannedReturnAtDisplay"), msg: "Hạn trả phải sau ngày bắt đầu thuê." });
       if (!selectedContractVehicles.size) errs.push({ el: $("#contractVehiclePicker"), msg: "Hãy chọn ít nhất một xe để giao khách." });
       for (const item of selectedContractVehicles.values()) {
         const input = document.querySelector(`[data-selected-rate="${item.vehicle.id}"]`); if (!input) continue;
@@ -2010,6 +2435,10 @@
         if (msg) errs.push({ el, msg });
       }
     }
+    form.querySelectorAll("input[data-date-display-for]").forEach(display => {
+      const picker = document.getElementById(display.dataset.dateDisplayFor);
+      if (display.value.trim() && picker && !picker.value) errs.push({ el: display, msg: "Ngày không hợp lệ. Dùng định dạng dd/mm/yyyy, kèm HH:mm nếu có giờ." });
+    });
     const extra = EXTRA_VALIDATORS[form.id];
     if (extra) for (const e of extra(form)) if (!errs.some(x => x.el === e.el)) errs.push(e);
     errs.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1);

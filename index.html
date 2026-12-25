@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#c83868">
+  <meta name="theme-color" content="#8e5261">
   <meta name="description" content="RubyRide V3 - Quản lý cho thuê xe máy điện">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=34">
+  <link rel="stylesheet" href="styles.css?v=58">
   <title>RubyRide V3</title>
 </head>
 <body>
@@ -15,7 +15,7 @@
     <div class="auth-card">
       <div class="mascot">🐵</div>
       <div class="brand-title">RubyRide</div>
-      <div class="brand-subtitle">MANAGER · VERSION 3</div>
+      <div class="brand-subtitle">FLEET MANAGEMENT</div>
       <h1>Chào mừng trở lại!</h1>
       <p class="muted">Đăng nhập để quản lý hoạt động kinh doanh.</p>
       <form id="loginForm">
@@ -37,7 +37,7 @@
       <button class="icon-btn" id="menuOpen" aria-label="Mở menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="brand">
         <div class="brand-mark">🐵</div>
-        <div><b>RubyRide</b><small>MANAGER · V3</small></div>
+        <div><b>RubyRide</b><small>FLEET MANAGEMENT</small></div>
       </div>
       <button class="account-btn" id="accountButton" aria-label="Tài khoản">RR</button>
     </header>
@@ -58,14 +58,23 @@
           </button>
         </div>
         <section id="dueReminderPanel" class="due-reminder-panel hidden" aria-live="polite"></section>
-        <div class="section-heading due-heading"><div><p class="eyebrow">VẬN HÀNH TRỰC TIẾP</p><h2>Hợp đồng đang cho thuê</h2><p class="muted">Theo dõi xe đang giao khách và thời hạn trả dự kiến.</p></div><button class="text-link" data-go="contracts">Tất cả</button></div>
-        <div class="search-panel">
+        <div class="section-heading due-heading"><div><p class="eyebrow">VẬN HÀNH TRỰC TIẾP</p><h2>Hợp đồng đang thuê</h2><p class="muted">Xem khách thuê, xe đang giao và ngày trả dự kiến.</p></div><button class="text-link" data-go="contracts">Tất cả hợp đồng →</button></div>
+        <div class="search-panel home-rental-tools">
           <div class="search-box"><span class="search-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></span><input id="homeSearch" type="search" placeholder="Tìm tên, SĐT, mã xe, biển số, mã hợp đồng..." autocomplete="off" enterkeyhint="search"><button type="button" class="search-clear hidden" id="homeSearchClear" aria-label="Xóa tìm kiếm">×</button></div>
-          <div class="date-search"><label>Từ ngày<input type="date" id="homeDateFrom"></label><label>Đến ngày<input type="date" id="homeDateTo"></label></div>
-          <div class="date-search-foot"><label class="inline-select">Tính theo <select id="homeDateBasis"><option value="start">Ngày thuê</option><option value="due">Hạn trả</option></select></label><button type="button" class="text-link" id="homeSearchReset">Xóa bộ lọc</button></div>
-          <small class="field-help">Chỉ nhập 1 ngày để tìm hợp đồng của đúng ngày đó.</small>
-          <small class="field-help search-info" id="homeSearchInfo"></small>
+          <details class="home-date-filter" id="homeDateFilter">
+            <summary class="home-date-summary"><span class="home-date-icon" aria-hidden="true">▦</span><span class="home-date-copy"><b>Lọc theo ngày</b><small id="homeDateFilterSummary">Chưa lọc theo ngày</small></span><span class="home-date-chevron" aria-hidden="true">⌄</span></summary>
+            <div class="home-date-content">
+              <p class="home-date-explainer">“Ngày bắt đầu thuê” là ngày giao xe; “Ngày dự kiến trả xe” là hạn trả mới nhất, kể cả khi đã gia hạn. Đây chỉ là bộ lọc, không tự gia hạn hợp đồng.</p>
+              <div class="date-search home-date-fields">
+                <label>Từ ngày<span class="localized-date-control"><input type="text" id="homeDateFromDisplay" data-date-display-for="homeDateFrom" class="localized-date-display" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10"><span class="expense-date-icon" aria-hidden="true">▦</span><input type="date" id="homeDateFrom" data-date-display="homeDateFromDisplay" class="localized-date-picker" aria-label="Chọn ngày bắt đầu lọc"></span></label>
+                <label>Đến ngày<span class="localized-date-control"><input type="text" id="homeDateToDisplay" data-date-display-for="homeDateTo" class="localized-date-display" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10"><span class="expense-date-icon" aria-hidden="true">▦</span><input type="date" id="homeDateTo" data-date-display="homeDateToDisplay" class="localized-date-picker" aria-label="Chọn ngày kết thúc lọc"></span></label>
+              </div>
+              <label class="home-date-basis">Ngày cần đối chiếu<select id="homeDateBasis"><option value="start">Ngày bắt đầu thuê</option><option value="due">Ngày dự kiến trả xe</option></select></label>
+              <div class="home-date-actions"><small>Chọn 1 ngày để lọc đúng ngày đó, hoặc 2 ngày để lọc theo khoảng.</small><button type="button" class="text-link" id="homeSearchReset">Xóa tất cả bộ lọc</button></div>
+            </div>
+          </details>
         </div>
+        <div class="home-results-line" id="homeSearchInfo" role="status" aria-live="polite"></div>
         <div id="homeActiveRentals" class="rental-list"><div class="loading-panel">Đang tải hợp đồng...</div></div>
       </section>
 
@@ -109,10 +118,52 @@
         <div class="search-row price-model-filter"><label class="inline-select">Xem bảng giá theo dòng xe<select id="priceModelFilter"></select></label></div>
         <div id="priceRuleList" class="price-list"><div class="loading-panel">Đang tải bảng giá...</div></div>
       </section>
+      <section id="screen-expenses" class="screen">
+        <div class="page-heading">
+          <div><p class="eyebrow">QUẢN LÝ DÒNG TIỀN</p><h1>Chi phí</h1><p class="muted">Theo dõi và lọc các khoản chi theo ngày.</p></div>
+          <button type="button" class="primary add-button" id="addExpense">＋ Ghi chi phí</button>
+        </div>
+        <div class="filter-row" id="expenseRange" aria-label="Lọc chi phí theo thời gian">
+          <button type="button" class="filter-chip" data-expense-range="today">Hôm nay</button>
+          <button type="button" class="filter-chip active" data-expense-range="month">Tháng này</button>
+          <button type="button" class="filter-chip" data-expense-range="lastmonth">Tháng trước</button>
+          <button type="button" class="filter-chip" data-expense-range="year">Năm nay</button>
+          <button type="button" class="filter-chip" data-expense-range="custom">Tùy chọn</button>
+        </div>
+        <div id="expenseCustom" class="form-row stats-custom expense-custom hidden">
+          <label>Từ ngày
+            <span class="expense-date-control">
+              <input type="text" id="expenseFrom" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10">
+              <span class="expense-date-icon" aria-hidden="true">▦</span>
+              <input type="date" id="expenseFromPicker" class="expense-date-picker" aria-label="Chọn ngày bắt đầu">
+            </span>
+          </label>
+          <label>Đến ngày
+            <span class="expense-date-control">
+              <input type="text" id="expenseTo" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10">
+              <span class="expense-date-icon" aria-hidden="true">▦</span>
+              <input type="date" id="expenseToPicker" class="expense-date-picker" aria-label="Chọn ngày kết thúc">
+            </span>
+          </label>
+          <button type="button" class="secondary" id="expenseApply">Áp dụng</button>
+        </div>
+        <div class="expense-summary">
+          <article class="expense-total-card">
+            <small>TỔNG CHI TRONG KỲ</small>
+            <b id="expenseTotal">—</b>
+            <span id="expensePeriodSummary">Tháng này</span>
+          </article>
+          <section class="expense-category-card">
+            <div class="expense-category-heading"><h2>Chi phí theo nhóm</h2><span id="expenseCategoryCount" class="muted">0 nhóm</span></div>
+            <div id="expenseCategoryGroups" class="expense-category-list"></div>
+          </section>
+        </div>
+        <div class="section-heading expense-list-heading"><h2>Danh sách khoản chi</h2><span id="expenseResultCount" class="muted"></span></div>
+        <div id="expenseList" class="expense-list"><div class="loading-panel">Đang tải chi phí...</div></div>
+      </section>
       <section id="screen-stats" class="screen">
         <div class="page-heading">
           <div><p class="eyebrow">TÌNH HÌNH KINH DOANH</p><h1>Thống kê</h1><p class="muted">Giá trị hợp đồng được tách riêng khỏi tiền thực thu.</p></div>
-          <button class="primary add-button" id="addExpense">＋ Chi phí</button>
         </div>
         <div class="filter-row" id="statsRange">
           <button class="filter-chip" data-range="today">Hôm nay</button>
@@ -121,12 +172,14 @@
           <button class="filter-chip" data-range="year">Năm nay</button>
           <button class="filter-chip" data-range="custom">Tùy chọn</button>
         </div>
-        <div id="statsCustom" class="form-row stats-custom hidden"><label>Từ ngày<input type="date" id="statsFrom"></label><label>Đến ngày<input type="date" id="statsTo"></label><button type="button" class="secondary" id="statsApply">Xem</button></div>
+        <div id="statsCustom" class="form-row stats-custom hidden">
+          <label>Từ ngày<span class="localized-date-control"><input type="text" id="statsFromDisplay" data-date-display-for="statsFrom" class="localized-date-display" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10"><span class="expense-date-icon" aria-hidden="true">▦</span><input type="date" id="statsFrom" data-date-display="statsFromDisplay" class="localized-date-picker" aria-label="Chọn ngày bắt đầu thống kê"></span></label>
+          <label>Đến ngày<span class="localized-date-control"><input type="text" id="statsToDisplay" data-date-display-for="statsTo" class="localized-date-display" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10"><span class="expense-date-icon" aria-hidden="true">▦</span><input type="date" id="statsTo" data-date-display="statsToDisplay" class="localized-date-picker" aria-label="Chọn ngày kết thúc thống kê"></span></label>
+          <button type="button" class="secondary" id="statsApply">Xem</button>
+        </div>
         <div id="statsBody"><div class="loading-panel">Đang tải báo cáo...</div></div>
-        <div class="section-heading"><h2>Chi phí trong kỳ</h2></div>
-        <div id="expenseList" class="expense-list"></div>
       </section>
-      <section id="screen-more" class="screen placeholder-screen"><p class="eyebrow">CẤU HÌNH HỆ THỐNG</p><h1>Thêm</h1><div class="settings-card"><div><b>Tài khoản đang đăng nhập</b><p id="signedInEmail" class="muted">—</p></div><button class="secondary full" id="logoutButton">Đăng xuất</button><p class="tiny-note">RubyRide V3 sử dụng Supabase để đồng bộ dữ liệu giữa các thiết bị.</p></div></section>
+      <section id="screen-more" class="screen placeholder-screen"><p class="eyebrow">CẤU HÌNH CỬA HÀNG</p><h1>Tài khoản &amp; cài đặt</h1><div class="settings-card"><div><b>Tài khoản đang đăng nhập</b><p id="signedInEmail" class="muted">—</p></div><button class="secondary full" id="logoutButton">Đăng xuất</button><p class="tiny-note">RubyRide V3 sử dụng Supabase để đồng bộ dữ liệu giữa các thiết bị.</p></div></section>
       <section id="screen-contract-detail" class="screen">
         <div class="detail-page-head">
           <button type="button" class="secondary page-back detail-back-button" id="detailBackTopBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg><span>Quay lại</span></button>
@@ -137,30 +190,30 @@
       </section>
     </main>
 
+    <aside class="drawer" id="drawer">
+      <div class="drawer-brand"><div class="brand-mark">🐵</div><div><b>RubyRide</b><small>FLEET MANAGEMENT</small></div><button class="icon-btn drawer-close" id="menuClose">×</button></div>
+      <p class="drawer-label">QUẢN LÝ CỬA HÀNG</p>
+      <nav class="drawer-nav">
+        <button class="drawer-link active" data-go="home"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></span>Trang chủ</button>
+        <button class="drawer-link" data-go="vehicles"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></span>Quản lý xe</button>
+        <button class="drawer-link" data-go="contracts"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></span>Hợp đồng</button>
+        <button class="drawer-link" data-go="calendar"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M9 15l2 2 4-4"/></svg></span>Lịch trả</button>
+        <button class="drawer-link" data-go="prices"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg></span>Bảng giá</button>
+        <button class="drawer-link" data-go="expenses"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 1 4 16.5z"/><path d="M4 7h16M15 12h5M7 3v4"/></svg></span>Chi phí</button>
+        <button class="drawer-link" data-go="stats"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>Thống kê</button>
+        <button class="drawer-link" data-go="more"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>Tài khoản</button>
+      </nav>
+      <div class="drawer-foot"><span>♡</span><div><b>RubyRide</b><small>Vận hành an tâm mỗi ngày</small></div></div>
+    </aside>
+    <div class="backdrop" id="backdrop"></div>
   </div>
-
-  <div class="backdrop" id="backdrop"></div>
-  <aside class="drawer" id="drawer">
-    <div class="drawer-brand"><div class="brand-mark">🐵</div><div><b>RubyRide</b><small>MANAGER · V3</small></div><button class="icon-btn drawer-close" id="menuClose">×</button></div>
-    <p class="drawer-label">QUẢN LÝ KINH DOANH</p>
-    <nav class="drawer-nav">
-      <button class="drawer-link active" data-go="home"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg></span>Trang chủ</button>
-      <button class="drawer-link" data-go="vehicles"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg></span>Quản lý xe</button>
-      <button class="drawer-link" data-go="contracts"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></span>Hợp đồng</button>
-      <button class="drawer-link" data-go="calendar"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/><path d="M9 15l2 2 4-4"/></svg></span>Lịch trả</button>
-      <button class="drawer-link" data-go="prices"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg></span>Giá</button>
-      <button class="drawer-link" data-go="stats"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>Thống kê</button>
-      <button class="drawer-link" data-go="more"><span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span>Thêm</button>
-    </nav>
-    <div class="drawer-foot"><span>♡</span><div><b>RubyRide V3</b><small>Quản lý dễ dàng, vận hành an tâm</small></div></div>
-  </aside>
 
 
   <dialog id="contractDialog" class="app-dialog contract-dialog">
     <form id="contractForm">
       <div class="dialog-heading"><div><p class="eyebrow">GIAO XE CHO KHÁCH</p><h2>Tạo hợp đồng mới</h2></div><button type="button" class="dialog-x" id="closeContractDialog">×</button></div>
       <div id="customerSearchPanel" class="customer-search-panel">
-        <label>Khách hàng <span class="req">*</span><input id="customerSearch" type="search" autocomplete="off" aria-describedby="customerSearchHint" aria-controls="customerSearchResults" placeholder="Nhập tên hoặc SĐT khách hàng..."></label>
+        <label>Khách hàng cũ <span class="req">*</span><input id="customerSearch" type="search" autocomplete="off" aria-describedby="customerSearchHint" aria-controls="customerSearchResults" placeholder="Nhập tên hoặc SĐT khách hàng..."></label>
         <small id="customerSearchHint" class="customer-search-hint">Nhập ít nhất 2 ký tự để tìm theo tên hoặc số điện thoại.</small>
         <div id="customerSearchResults" class="customer-search-results hidden" role="status" aria-live="polite"></div>
       </div>
@@ -181,18 +234,30 @@
         <div class="form-row"><label>Quốc tịch<input name="new_customer_nationality" placeholder="Việt Nam"></label><label>Địa chỉ<input name="new_customer_address" placeholder="Địa chỉ khách hàng"></label></div>
       </div>
       <p class="req-note"><span class="req">*</span> là trường bắt buộc</p>
-      <div class="form-row dt-row"><label>Ngày bắt đầu thuê<input name="rental_start_at" id="rentalStartAt" type="datetime-local" required></label>
-      <label>Hạn trả dự kiến<input name="planned_return_at" id="plannedReturnAt" type="datetime-local" required></label></div>
+      <div class="form-row dt-row"><label>Ngày bắt đầu thuê
+        <span class="contract-datetime-control">
+          <input type="text" id="rentalStartAtDisplay" class="contract-datetime-display" placeholder="dd/mm/yyyy HH:mm" autocomplete="off" maxlength="16" required>
+          <span class="expense-date-icon" aria-hidden="true">▦</span>
+          <input name="rental_start_at" id="rentalStartAt" class="contract-datetime-picker" type="datetime-local" aria-label="Chọn ngày bắt đầu thuê">
+        </span>
+      </label>
+      <label>Hạn trả dự kiến
+        <span class="contract-datetime-control">
+          <input type="text" id="plannedReturnAtDisplay" class="contract-datetime-display" placeholder="dd/mm/yyyy HH:mm" autocomplete="off" maxlength="16" required>
+          <span class="expense-date-icon" aria-hidden="true">▦</span>
+          <input name="planned_return_at" id="plannedReturnAt" class="contract-datetime-picker" type="datetime-local" aria-label="Chọn hạn trả dự kiến">
+        </span>
+      </label></div>
       <label>Tổng số ngày<input name="total_days" id="totalDays" type="number" min="1" step="1" inputmode="numeric" value="1" required></label>
       <small class="field-help" id="rentalDaysHint"></small>
       <small class="field-help">Nhập khách đang thuê từ trước: chọn ngày bắt đầu trong quá khứ (hạn trả có thể đã quá hạn).</small>
       <div class="vehicle-picker-heading"><b>Chọn xe giao khách</b><small>Có thể chọn nhiều xe cùng hợp đồng</small></div>
       <div id="contractVehiclePicker" class="contract-vehicle-picker">
-        <label class="vehicle-select-label">Chọn xe đang rảnh
-          <select id="availableVehicleSelect" disabled><option value="">Đang tải danh sách xe...</option></select>
-        </label>
+        <div class="vehicle-dropdown">
+          <button type="button" class="vehicle-dropdown-toggle" id="toggleContractVehicles" aria-expanded="false" aria-controls="availableContractVehicleOptions"><span class="vehicle-dropdown-label">Đang tải danh sách xe...</span><span class="vehicle-dropdown-chevron" aria-hidden="true">⌄</span></button>
+          <div id="availableContractVehicleOptions" class="contract-vehicle-options hidden"><div class="loading-panel">Đang tải danh sách xe...</div></div>
+        </div>
         <div id="selectedContractVehicleList" class="selected-contract-vehicles"><div class="selected-empty">Chưa chọn xe nào.</div></div>
-        <small class="field-help">Đang tải danh sách xe...</small>
       </div>
       <div id="contractEstimate" class="estimate-box hidden"></div>
       <div class="form-row"><label>Tiền cọc yêu cầu (₫)<input name="deposit_required" type="number" min="0" step="1000" value="0"><small class="field-help">Mức cọc RubyRide yêu cầu khách đặt. Hiện nhập thủ công; sau này có thể tự đề xuất theo Bảng giá.</small></label><label>Tiền cọc đã nhận (₫)<input name="deposit_received" type="number" min="0" step="1000" value="0"><small class="field-help">Số tiền thực tế đã nhận từ khách lúc giao xe. Nhập đúng số đã thu.</small></label></div>
@@ -210,10 +275,11 @@
       <div class="dialog-heading"><div><p class="eyebrow">ĐIỀU CHỈNH THỜI HẠN</p><h2>Gia hạn xe</h2></div><button type="button" class="dialog-x" id="closeExtensionDialog">×</button></div>
       <input type="hidden" name="contract_vehicle_id" id="extensionContractVehicleId"><input type="hidden" name="contract_id" id="extensionContractId"><input type="hidden" name="new_return_at">
       <div class="ext-info"><div><small>Xe</small><b id="extVehicleName">—</b></div><div><small>Ngày bắt đầu thuê</small><b id="extStart">—</b></div><div><small>Ngày trả cũ</small><b id="extOldReturn">—</b></div></div>
-      <div class="form-row"><label>Số ngày gia hạn<input type="number" name="additional_days" min="1" step="1" value="1" required></label><label>Số tiền cần trả (₫)<input type="number" name="additional_amount" min="0" step="1000" value="0" required></label></div>
+      <div class="form-row"><label>Số ngày gia hạn<input type="number" name="additional_days" min="1" step="1" value="1" required></label><label>Tiền thuê tăng thêm (₫)<input type="number" name="additional_amount" min="0" step="1000" value="0" required></label></div>
       <small class="field-help" id="extAmountHint"></small>
+      <small class="field-help extension-balance-hint" id="extBalanceHint"></small>
       <div class="ext-new"><small>Ngày trả mới</small><b id="extNewReturn">—</b><em>= ngày trả cũ + số ngày gia hạn</em></div>
-      <small class="field-help">Tiền gia hạn được cộng vào tổng hợp đồng. Nếu khách chưa trả khoản này, hãy thu bằng mục “Thu tiền thêm”.</small>
+      <small class="field-help">Tiền tăng thêm được cộng vào tổng hợp đồng. Công nợ sau gia hạn đã trừ các khoản thu đã ghi nhận; ghi nhận tiền khách thanh toán tại mục “Thu tiền thêm”.</small>
       <p id="extensionMessage" class="form-message"></p><div class="dialog-actions"><button type="button" class="secondary" id="cancelExtension">Hủy</button><button class="primary" id="saveExtension" type="submit">Lưu gia hạn</button></div>
     </form>
   </dialog>
@@ -251,7 +317,10 @@
       <label>Dòng xe áp dụng<select name="vehicle_model" id="priceVehicleModel" required></select></label><datalist id="vehicleTypeList"></datalist>
       <div class="form-row"><label>Thuê từ (ngày) <input name="min_billable_days" type="number" min="1" step="1" value="1" required></label><label>Đến (ngày) <input name="max_billable_days" type="number" min="1" step="1" placeholder="Không giới hạn"></label></div>
       <label>Giá mỗi ngày (₫) <input name="daily_price" type="number" min="1000" step="1000" required></label>
-      <div class="form-row"><label>Áp dụng từ <input name="effective_from" type="date"></label><label>Đến hết ngày <input name="effective_until" type="date"></label></div>
+      <div class="form-row">
+        <label>Áp dụng từ<span class="localized-date-control"><input type="text" id="effectiveFromDisplay" data-date-display-for="effectiveFrom" class="localized-date-display" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10"><span class="expense-date-icon" aria-hidden="true">▦</span><input name="effective_from" id="effectiveFrom" type="date" data-date-display="effectiveFromDisplay" class="localized-date-picker"></span></label>
+        <label>Đến hết ngày<span class="localized-date-control"><input type="text" id="effectiveUntilDisplay" data-date-display-for="effectiveUntil" class="localized-date-display" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10"><span class="expense-date-icon" aria-hidden="true">▦</span><input name="effective_until" id="effectiveUntil" type="date" data-date-display="effectiveUntilDisplay" class="localized-date-picker"></span></label>
+      </div>
       <label class="check-row"><input name="is_active" type="checkbox" checked> Đang áp dụng</label>
       <label>Ghi chú <textarea name="notes" rows="2" placeholder="Ví dụ: Giá mùa cao điểm"></textarea></label>
       <small class="field-help">Quy tắc chỉ áp dụng cho dòng xe đã chọn. Giá phải từ 1.000₫ và theo bội số 1.000₫. Các quy tắc của cùng dòng xe không được chồng khoảng ngày thuê và thời gian áp dụng.</small>
@@ -264,9 +333,21 @@
     <form id="expenseForm">
       <div class="dialog-heading"><div><p class="eyebrow">CHI PHÍ KINH DOANH</p><h2 id="expenseDialogTitle">Thêm chi phí</h2></div><button type="button" class="dialog-x" id="closeExpenseDialog">×</button></div>
       <label>Nội dung <input name="description" required maxlength="120" placeholder="Ví dụ: Thay lốp xe RR-001"></label>
-      <div class="form-row"><label>Số tiền (₫) <input name="amount" type="number" min="0" step="1000" required></label><label>Ngày chi <input name="expense_date" type="date" required></label></div>
-      <label>Nhóm chi phí <input name="category" list="expenseCategoryList" maxlength="40" placeholder="Chọn hoặc nhập nhóm"></label>
-      <datalist id="expenseCategoryList"><option value="Sửa chữa"><option value="Bảo dưỡng"><option value="Sạc pin / Xăng"><option value="Lương nhân viên"><option value="Mặt bằng"><option value="Bảo hiểm"><option value="Marketing"><option value="Khác"></datalist>
+      <div class="form-row"><label>Số tiền (₫) <input name="amount" type="number" min="0" step="1000" required></label><label>Ngày chi
+        <span class="localized-date-control"><input type="text" id="expenseDateDisplay" data-date-display-for="expenseDatePicker" class="localized-date-display" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" maxlength="10" required><span class="expense-date-icon" aria-hidden="true">▦</span><input name="expense_date" id="expenseDatePicker" type="date" data-date-display="expenseDateDisplay" class="localized-date-picker"></span>
+      </label></div>
+      <label>Nhóm chi phí
+        <select name="category" required>
+          <option value="">Chọn nhóm chi phí</option>
+          <option value="Ăn uống">Ăn uống</option>
+          <option value="Phụ kiện xe">Phụ kiện xe</option>
+          <option value="Chi tiêu cá nhân">Chi tiêu cá nhân</option>
+          <option value="Sửa xe">Sửa xe</option>
+          <option value="Tiền điện nước">Tiền điện nước</option>
+          <option value="Cước pin hàng tháng">Cước pin hàng tháng</option>
+          <option value="Khác">Khác</option>
+        </select>
+      </label>
       <label>Ghi chú <textarea name="notes" rows="2"></textarea></label>
       <p id="expenseFormMessage" class="form-message"></p>
       <div class="dialog-actions"><button type="button" class="secondary" id="cancelExpense">Hủy</button><button class="primary" id="saveExpense" type="submit">Lưu chi phí</button></div>
@@ -308,6 +389,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="config.js"></script>
-  <script src="app.js?v=32"></script>
+  <script src="app.js?v=46"></script>
 </body>
 </html>

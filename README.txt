@@ -33,7 +33,7 @@ LUU Y KIEM THU
 - Cac thao tac thanh toan/gia han/tra xe can chay migration SQL kem theo truoc khi su dung.
 
 BAO MAT
-- Khong xoa du lieu Supabase hien co.
+- Ung dung khong tu xoa du lieu; chi thao tac xoa hop dong sau khi nguoi dung xac nhan moi xoa cac du lieu lien quan da neu.
 - Neu config.js tren may da co key, hay giu lai key do; neu khong, dan lai Publishable/anon key truoc khi deploy.
 - Tuyet doi khong dung service_role/secret key o phia trinh duyet.
 - Bucket tai lieu khach hang van la private; khong dua giay to nhay cam len cho den khi kiem thu Storage voi tai khoan dang nhap that.
@@ -58,6 +58,12 @@ MIGRATION SQL BAT BUOC CHO NGHIEP VU HOP DONG
 3) File nay tao 3 RPC: v3_add_contract_payment, v3_extend_contract_vehicle, v3_return_contract_vehicle. Khong xoa hay tao lai cac bang du lieu hien co.
 4) Sau khi SQL chay thanh cong, deploy thu muc rubyride-v3 len Netlify.
 5) Dang xuat/dang nhap lai neu can, sau do test tren mot hop dong thu nghiem.
+
+XOA HOP DONG VINH VIEN
+- Muon bat nut "Xoa hop dong", chay file SUPABASE_DELETE_CONTRACT.sql trong Supabase SQL Editor truoc khi deploy.
+- Thao tac xoa hop dong, cac luot thue, gia han, thanh toan va lien ket tai lieu; xe dang thue duoc tra ve trang thai Dang ranh.
+- Anh hop dong duoc don khoi Storage sau khi xoa. Ho so khach hang va anh giay to khach hang van duoc giu lai.
+- Day la thao tac khong the hoan tac; can xac nhan trong chi tiet hop dong.
 
 KIEM THU CAN LAM
 - Tim khach theo ten va theo so dien thoai; chon ket qua va kiem tra cac truong duoc dien.
