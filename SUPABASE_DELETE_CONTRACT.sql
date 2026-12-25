@@ -88,3 +88,4 @@ $$;
 
 revoke all on function public.v3_delete_contract(uuid) from public, anon;
 grant execute on function public.v3_delete_contract(uuid) to authenticated;
+notify pgrst, 'reload schema';

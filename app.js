@@ -949,8 +949,14 @@
       return obj;
     });
     if (pVehicles.some(v => v.daily_rate !== undefined && (!Number.isFinite(v.daily_rate) || v.daily_rate <= 0))) { message.textContent = "Giá thuê/ngày phải lớn hơn 0."; return; }
-    const required = Number(form.elements.deposit_required.value || 0), received = Number(form.elements.deposit_received.value || 0);
-    if (!Number.isFinite(required) || !Number.isFinite(received) || required < 0 || received < 0) { message.textContent = "Tiền cọc không hợp lệ."; return; }
+    const discount = Number(form.elements.discount_amount.value || 0), advanceReceived = Number(form.elements.advance_received.value || 0);
+    if (!Number.isFinite(discount) || !Number.isFinite(advanceReceived) || discount < 0 || advanceReceived < 0) { message.textContent = "Giảm giá hoặc tiền khách thanh toán trước không hợp lệ."; return; }
+    const pricing = [...selectedContractVehicles.values()].map(item => vehicleHint(item, contractTiming()));
+    if (pricing.every(info => info.amount != null)) {
+      const rentalSubtotal = pricing.reduce((sum, info) => sum + info.amount, 0);
+      if (discount > rentalSubtotal) { message.textContent = "Giảm giá không được lớn hơn tiền thuê tạm tính."; return; }
+      if (advanceReceived > rentalSubtotal - discount) { message.textContent = "Tiền khách thanh toán trước không được lớn hơn tiền thuê sau giảm giá."; return; }
+    }
     const save = $("#saveContract"); save.disabled = true; save.textContent = "Đang tạo...";
     let createdCustomerId = null;
     try {
@@ -960,7 +966,7 @@
         if (createdCustomer.error) throw createdCustomer.error;
         customerId = createdCustomer.data.id; createdCustomerId = customerId;
       }
-      const { data, error } = await db.rpc("v3_create_contract", { p_customer_id:customerId, p_vehicles:pVehicles, p_deposit_required:required, p_deposit_received:received, p_payment_method:form.elements.payment_method.value, p_notes:form.elements.notes.value.trim() || null, p_rental_start_at:startAt.toISOString() });
+      const { data, error } = await db.rpc("v3_create_contract_with_discount", { p_customer_id:customerId, p_vehicles:pVehicles, p_discount_amount:discount, p_advance_received:advanceReceived, p_payment_method:form.elements.payment_method.value, p_notes:form.elements.notes.value.trim() || null, p_rental_start_at:startAt.toISOString() });
       if (error) throw error;
       let customerWarning = "";
       if (!creatingNew) {
@@ -1010,7 +1016,7 @@
     if (currentScreen !== "contract-detail") { if (!navigate) return; go("contract-detail"); }
     host.innerHTML = '<div class="loading-panel">Đang tải chi tiết hợp đồng...</div>';
     const { data: contract, error } = await db.from("contracts")
-      .select("id,contract_code,signed_at,status,deposit_required,notes,customer:customers(id,full_name,phone,document_type,document_number,nationality,address)")
+      .select("id,contract_code,signed_at,status,deposit_required,discount_amount,notes,customer:customers(id,full_name,phone,document_type,document_number,nationality,address)")
       .eq("id", contractId).single();
     if (error) { host.innerHTML = `<div class="error-panel">Không tải được hợp đồng: ${moneySafeText(error.message)}</div>`; return; }
     const [vehicleRes,paymentRes,extensionRes,customerDocsRes,contractDocsRes] = await Promise.all([
@@ -1035,7 +1041,10 @@
     // Xe đã trả: line_total đã tính theo số ngày thực tế (gồm cả phần gia hạn) nên không cộng thêm tiền gia hạn lần nữa.
     const extByVehicle = new Map();
     extensions.forEach(e => extByVehicle.set(e.contract_vehicle_id, (extByVehicle.get(e.contract_vehicle_id) || 0) + Number(e.additional_amount || 0)));
-    const contractTotal = vehiclesForContract.reduce((sum,v)=>sum+Number(v.line_total || 0)+(v.status === "returned" ? 0 : (extByVehicle.get(v.id) || 0)),0);
+    const rentalSubtotal = vehiclesForContract.reduce((sum,v)=>sum+Number(v.line_total || 0),0);
+    const extensionTotal = vehiclesForContract.reduce((sum,v)=>sum+(v.status === "returned" ? 0 : (extByVehicle.get(v.id) || 0)),0);
+    const discountAmount = Number(contract.discount_amount || 0);
+    const contractTotal = Math.max(0, rentalSubtotal - discountAmount) + extensionTotal;
     const received = payments.filter(p=>p.direction === "in").reduce((sum,p)=>sum+Number(p.amount||0),0);
     const refunded = payments.filter(p=>p.direction === "out").reduce((sum,p)=>sum+Number(p.amount||0),0);
     const depositNet = payments.filter(p=>p.payment_type === "deposit").reduce((sum,p)=>sum+(p.direction === "in" ? Number(p.amount||0) : -Number(p.amount||0)),0);
@@ -1047,7 +1056,7 @@
         <details class="detail-accordion"><summary><span>Thông tin giấy tờ & địa chỉ</span></summary><div class="detail-accordion-content"><div class="detail-grid"><div><small>Loại giấy tờ</small><b>${moneySafeText(({cccd:"CCCD",passport:"Passport",other:"Khác"})[customer.document_type] || customer.document_type || "—")}</b></div><div><small>Số giấy tờ</small><b>${moneySafeText(customer.document_number || "—")}</b></div><div><small>Quốc tịch</small><b>${moneySafeText(customer.nationality || "—")}</b></div><div><small>Địa chỉ</small><b>${moneySafeText(customer.address || "—")}</b></div></div></div></details>
       </section>
       <section class="detail-section"><h3>Xe (${vehiclesForContract.length})</h3>${vehiclesForContract.map(v=>{const car=v.vehicle||{};return `<div class="detail-vehicle"><div><b>${moneySafeText(car.vehicle_code || "Xe")}</b><small>${moneySafeText([car.model,car.license_plate].filter(Boolean).join(" · "))}</small><small>Thuê từ: ${formatDateFull(v.rental_start_at)}</small><small>Hạn trả: <b>${formatDateFull(v.planned_return_at)}</b></small><small>${v.actual_return_at ? "Đã trả: "+formatDateFull(v.actual_return_at) : "Đang thuê"} · ${v.billable_days || 0} ngày · ${formatMoney(v.daily_rate)}/ngày</small>${v.notes ? `<small class="muted" style="white-space:pre-line">${moneySafeText(v.notes)}</small>` : ""}</div><span class="status-pill ${v.status === "active" ? "status-rented" : "status-available"}">${v.status === "active" ? "Đang thuê" : "Đã trả"}</span>${v.status === "active" && contract.status === "active" ? `<div class="detail-vehicle-actions"><button type="button" class="secondary" data-extend-vehicle="${v.id}">Gia hạn</button><button type="button" class="secondary" data-return-vehicle="${v.id}">Trả xe</button><button type="button" class="secondary" data-swap-vehicle="${v.id}" data-vehicle-id="${v.vehicle_id || ""}" data-code="${moneySafeText(car.vehicle_code || "Xe")}">${ICON.swap}Đổi xe</button></div>` : ""}</div>`}).join("")}</section>
-      <section class="detail-section"><h3>Thanh toán & công nợ</h3><div class="financial-grid"><div><small>Giá trị hợp đồng</small><b>${formatMoney(contractTotal)}</b></div><div><small>Đã thu (gồm cọc)</small><b>${formatMoney(netPaid)}</b></div><div><small>Còn phải thu</small><b class="${balance>0?"amount-due":"amount-ok"}">${formatMoney(Math.max(0,balance))}</b></div><div><small>Cọc yêu cầu</small><b>${formatMoney(contract.deposit_required)}</b></div><div><small>Đang giữ cọc</small><b>${formatMoney(depositNet)}</b></div></div>
+      <section class="detail-section"><h3>Thanh toán & công nợ</h3><div class="financial-grid"><div><small>Giá trị hợp đồng</small><b>${formatMoney(contractTotal)}</b></div><div><small>Giảm giá</small><b>${formatMoney(discountAmount)}</b></div><div><small>Tổng đã thu</small><b>${formatMoney(netPaid)}</b></div><div><small>Còn phải thu</small><b class="${balance>0?"amount-due":"amount-ok"}">${formatMoney(Math.max(0,balance))}</b></div>${Number(contract.deposit_required || 0) > 0 ? `<div><small>Cọc yêu cầu (hợp đồng cũ)</small><b>${formatMoney(contract.deposit_required)}</b></div>` : ""}<div><small>Đang giữ cọc</small><b>${formatMoney(depositNet)}</b></div></div>
       ${payments.length ? `<details class="detail-accordion"><summary><span>Lịch sử giao dịch</span><small>${payments.length} giao dịch</small></summary><div class="detail-accordion-content"><div class="payment-list">${payments.map(p=>`<div><span>${p.direction === "in" ? "＋ Thu" : "− Hoàn"} · ${moneySafeText(({deposit:"Tiền cọc",rental:"Tiền thuê",other:"Khác"})[p.payment_type] || p.payment_type)}</span><b>${formatMoney(p.amount)}</b><small>${formatDateTime(p.paid_at)} · ${moneySafeText(p.payment_method || "")}</small></div>`).join("")}</div></div></details>` : '<small class="muted detail-empty-history">Chưa có giao dịch.</small>'}
       <details class="detail-accordion"><summary><span>Ghi nhận khoản thu</span><small>Thu tiền thuê, cọc hoặc khoản khác</small></summary><div class="detail-accordion-content">
         <form id="addPaymentForm" class="detail-action-form"><h4>Thông tin khoản thu</h4><div class="form-row"><label>Loại khoản thu<select name="payment_type"><option value="rental">Tiền thuê</option><option value="deposit">Tiền cọc</option><option value="other">Khác</option></select></label><label>Số tiền (₫)<input name="amount" type="number" min="0" step="1000" required></label><label>Phương thức<select name="payment_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label></div><label>Ghi chú<input name="notes" placeholder="Ví dụ: Khách thanh toán tiền thuê"></label><button class="primary" type="submit">Ghi nhận thanh toán</button><p class="form-message" id="paymentMessage"></p></form>
@@ -1771,7 +1780,15 @@
     const box = $("#contractEstimate");
     if (!selectedContractVehicles.size) { box.classList.add("hidden"); return; }
     box.classList.remove("hidden");
-    box.innerHTML = `Tạm tính tiền thuê: <b>${formatMoney(total)}</b> cho ${selectedContractVehicles.size} xe${missing ? ` <span class="rate-hint warn">(${missing} xe chưa có giá)</span>` : ""}`;
+    const form = $("#contractForm").elements;
+    const discountValue = Number(form.discount_amount.value || 0), advanceValue = Number(form.advance_received.value || 0);
+    const discountValid = Number.isFinite(discountValue) && discountValue >= 0;
+    const advanceValid = Number.isFinite(advanceValue) && advanceValue >= 0;
+    const payable = discountValid ? Math.max(0, total - discountValue) : null;
+    const due = payable != null && advanceValid ? Math.max(0, payable - advanceValue) : null;
+    const overDiscount = !missing && discountValid && discountValue > total;
+    const overpayment = !missing && payable != null && advanceValid && advanceValue > payable;
+    box.innerHTML = `Tạm tính tiền thuê: <b>${formatMoney(total)}</b> cho ${selectedContractVehicles.size} xe${missing ? ` <span class="rate-hint warn">(${missing} xe chưa có giá)</span>` : ""}<br>Giảm giá: <b>${discountValid ? formatMoney(discountValue) : "Không hợp lệ"}</b><br>Tiền thuê sau giảm giá: <b>${payable == null ? "—" : formatMoney(payable)}</b><br>Khách thanh toán trước: <b>${advanceValid ? formatMoney(advanceValue) : "Không hợp lệ"}</b><br>Còn phải thu dự kiến: <b>${due == null ? "—" : formatMoney(due)}</b>${overDiscount ? '<br><span class="rate-hint warn">Giảm giá không được lớn hơn tiền thuê tạm tính.</span>' : ""}${overpayment ? '<br><span class="rate-hint warn">Tiền trả trước không được lớn hơn tiền thuê sau giảm giá.</span>' : ""}`;
   }
 
   // ---- Nén ảnh trước khi lưu (tối đa 2000px, JPEG) để tiết kiệm dung lượng ----
@@ -1957,13 +1974,14 @@
     $("#extensionDialog").showModal();
 
     try {
-      const [vehicleRes, vehiclesRes, paymentsRes, priceRulesRes] = await Promise.all([
+      const [vehicleRes, vehiclesRes, paymentsRes, priceRulesRes, contractRes] = await Promise.all([
         db.from("contract_vehicles").select("id,contract_id,rental_start_at,planned_return_at,daily_rate,line_total,status,vehicle:vehicles(vehicle_code,model,vehicle_type)").eq("id", contractVehicleId).eq("contract_id", contractId).single(),
         db.from("contract_vehicles").select("id,status,line_total").eq("contract_id", contractId),
         db.from("payments").select("direction,amount").eq("contract_id", contractId),
-        db.from("price_rules").select("id,name,vehicle_model,vehicle_type,min_billable_days,max_billable_days,daily_price,effective_from,effective_until,is_active").eq("is_active", true)
+        db.from("price_rules").select("id,name,vehicle_model,vehicle_type,min_billable_days,max_billable_days,daily_price,effective_from,effective_until,is_active").eq("is_active", true),
+        db.from("contracts").select("discount_amount").eq("id", contractId).single()
       ]);
-      const queryError = vehicleRes.error || vehiclesRes.error || paymentsRes.error || priceRulesRes.error;
+      const queryError = vehicleRes.error || vehiclesRes.error || paymentsRes.error || priceRulesRes.error || contractRes.error;
       if (queryError) throw queryError;
       const contractVehicles = vehiclesRes.data || [];
       if (!vehicleRes.data || vehicleRes.data.status !== "active" || !contractVehicles.length) throw new Error("Xe không còn trong lượt thuê đang hoạt động.");
@@ -1978,7 +1996,9 @@
       const startDate = new Date(vehicle.rental_start_at), oldReturn = new Date(vehicle.planned_return_at);
       if (Number.isNaN(startDate.getTime()) || Number.isNaN(oldReturn.getTime())) throw new Error("Ngày thuê hoặc hạn trả hiện tại không hợp lệ.");
       const currentVehicleTotal = Number(vehicle.line_total || 0) + (extensionTotals.get(vehicle.id) || 0);
-      const contractTotal = contractVehicles.reduce((sum, item) => sum + Number(item.line_total || 0) + (item.status === "returned" ? 0 : (extensionTotals.get(item.id) || 0)), 0);
+      const rentalSubtotal = contractVehicles.reduce((sum, item) => sum + Number(item.line_total || 0), 0);
+      const extensionTotal = contractVehicles.reduce((sum, item) => sum + (item.status === "returned" ? 0 : (extensionTotals.get(item.id) || 0)), 0);
+      const contractTotal = Math.max(0, rentalSubtotal - Number(contractRes.data.discount_amount || 0)) + extensionTotal;
       const netPaid = (paymentsRes.data || []).reduce((sum, payment) => sum + (payment.direction === "in" ? Number(payment.amount || 0) : -Number(payment.amount || 0)), 0);
       extState = {
         ready: true, oldReturn, start: startDate, rate: Number(vehicle.daily_rate) || 0, touched: false,
@@ -2110,6 +2130,8 @@
     if (value) $("#plannedReturnAtDisplay").value = formatContractDateTime(value);
   });
   $("#totalDays").addEventListener("input", () => { lastDateEdit = "days"; syncReturnFromDays(); });
+  $("#contractForm").elements.discount_amount.addEventListener("input", refreshVehicleHints);
+  $("#contractForm").elements.advance_received.addEventListener("input", refreshVehicleHints);
 
   // ---- Tìm kiếm + sắp xếp theo hoạt động mới nhất ----
   const shortDate = v => { if (!v) return ""; const d = new Date(v); return Number.isNaN(d.getTime()) ? "" : `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`; };
@@ -2256,7 +2278,7 @@
   // ======================= SỬA HỢP ĐỒNG =======================
   let editCtx = null;
   function openEditContract(contract, customer, vehs, contractId) {
-    editCtx = { contractId, customerId: customer.id || null, vehicles: vehs.filter(v => v.status !== "cancelled") };
+    editCtx = { contractId, customerId: customer.id || null, currentDiscount: Number(contract.discount_amount || 0), legacyDepositRequired: Number(contract.deposit_required || 0), vehicles: vehs.filter(v => v.status !== "cancelled") };
     const esc = moneySafeText, dt = v => v ? localDateTimeValue(new Date(v)) : "";
     const docOpt = (val, label) => `<option value="${val}" ${customer.document_type === val ? "selected" : ""}>${label}</option>`;
     $("#editContractTitle").textContent = "Sửa " + (contract.contract_code || "hợp đồng");
@@ -2268,7 +2290,8 @@
       <div class="form-row"><label>Số giấy tờ<input name="c_doc_number" value="${esc(customer.document_number || "")}"></label><label>Quốc tịch<input name="c_nationality" value="${esc(customer.nationality || "")}"></label></div>
       <label>Địa chỉ<input name="c_address" value="${esc(customer.address || "")}"></label>
       <h3 class="form-sub">Hợp đồng</h3>
-      <label>Tiền cọc yêu cầu (₫)<input name="deposit_required" type="number" min="0" step="1000" value="${Number(contract.deposit_required || 0)}"></label>
+      <label>Giảm giá (₫)<input name="discount_amount" type="number" min="0" step="1000" value="${Number(contract.discount_amount || 0)}"><small class="field-help">Trừ vào tiền thuê ban đầu; không áp dụng cho phí gia hạn.</small></label>
+      ${Number(contract.deposit_required || 0) > 0 ? `<label>Tiền cọc yêu cầu (hợp đồng cũ, ₫)<input name="deposit_required" type="number" min="0" step="1000" value="${Number(contract.deposit_required)}"><small class="field-help">Hợp đồng cũ giữ nguyên dữ liệu cọc; khoản này tách biệt với giảm giá.</small></label>` : ""}
       <label>Ghi chú<textarea name="notes" rows="3">${esc(contract.notes || "")}</textarea></label>
       <h3 class="form-sub">Xe và thời gian thuê</h3>
       ${editCtx.vehicles.map(v => { const car = v.vehicle || {}; return `<div class="edit-vehicle-card"><b>${esc(car.vehicle_code || "Xe")}${car.license_plate ? " · " + esc(car.license_plate) : ""} <small>(${v.status === "active" ? "đang thuê" : "đã trả"})</small></b>
@@ -2284,16 +2307,20 @@
   $("#editContractForm").addEventListener("submit", async event => {
     event.preventDefault(); if (!editCtx || !db) return;
     const f = event.currentTarget.elements, msg = $("#editContractMessage"); msg.textContent = "";
-    const name = f.c_full_name.value.trim(), deposit = Number(f.deposit_required.value || 0);
+    const name = f.c_full_name.value.trim(), discount = Number(f.discount_amount.value || 0);
+    const legacyDeposit = f.deposit_required ? Number(f.deposit_required.value || 0) : editCtx.legacyDepositRequired;
     if (!name) { msg.textContent = "Họ tên khách không được để trống."; return; }
-    if (!Number.isFinite(deposit) || deposit < 0) { msg.textContent = "Tiền cọc không hợp lệ."; return; }
+    if (!Number.isFinite(discount) || discount < 0) { msg.textContent = "Giảm giá không hợp lệ."; return; }
+    if (!Number.isFinite(legacyDeposit) || legacyDeposit < 0) { msg.textContent = "Tiền cọc yêu cầu của hợp đồng cũ không hợp lệ."; return; }
+    const currentRentalSubtotal = editCtx.vehicles.reduce((sum, vehicle) => sum + Number(vehicle.line_total || 0), 0);
+    if (discount > currentRentalSubtotal && discount > editCtx.currentDiscount) { msg.textContent = "Giảm giá không được lớn hơn tiền thuê hiện tại."; return; }
     const button = $("#saveEditContract"); button.disabled = true;
     try {
       if (editCtx.customerId) {
         const r = await db.from("customers").update({ full_name: name, phone: f.c_phone.value.trim() || null, document_type: f.c_doc_type.value || null, document_number: f.c_doc_number.value.trim() || null, nationality: f.c_nationality.value.trim() || null, address: f.c_address.value.trim() || null }).eq("id", editCtx.customerId);
         if (r.error) throw new Error("Không lưu được thông tin khách: " + dbErrorText(r.error));
       }
-      const r2 = await db.from("contracts").update({ deposit_required: deposit, notes: f.notes.value.trim() || null }).eq("id", editCtx.contractId);
+      const r2 = await db.from("contracts").update({ discount_amount: discount, deposit_required: legacyDeposit, notes: f.notes.value.trim() || null }).eq("id", editCtx.contractId);
       if (r2.error) throw new Error("Không lưu được hợp đồng: " + dbErrorText(r2.error));
       for (const v of editCtx.vehicles) {
         const s = f["start_" + v.id], r = f["ret_" + v.id], rate = f["rate_" + v.id];

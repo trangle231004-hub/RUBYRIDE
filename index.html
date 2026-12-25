@@ -7,7 +7,7 @@
   <meta name="description" content="RubyRide V3 - Quản lý cho thuê xe máy điện">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=58">
+  <link rel="stylesheet" href="styles.css?v=60">
   <title>RubyRide V3</title>
 </head>
 <body>
@@ -260,8 +260,8 @@
         <div id="selectedContractVehicleList" class="selected-contract-vehicles"><div class="selected-empty">Chưa chọn xe nào.</div></div>
       </div>
       <div id="contractEstimate" class="estimate-box hidden"></div>
-      <div class="form-row"><label>Tiền cọc yêu cầu (₫)<input name="deposit_required" type="number" min="0" step="1000" value="0"><small class="field-help">Mức cọc RubyRide yêu cầu khách đặt. Hiện nhập thủ công; sau này có thể tự đề xuất theo Bảng giá.</small></label><label>Tiền cọc đã nhận (₫)<input name="deposit_received" type="number" min="0" step="1000" value="0"><small class="field-help">Số tiền thực tế đã nhận từ khách lúc giao xe. Nhập đúng số đã thu.</small></label></div>
-      <label>Phương thức nhận cọc<select name="payment_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label>
+      <div class="form-row"><label>Giảm giá (₫)<input name="discount_amount" type="number" min="0" step="1000" value="0"><small class="field-help">Trừ vào tiền thuê ban đầu; không áp dụng cho phí gia hạn.</small></label><label>Tiền khách thanh toán trước (₫)<input name="advance_received" type="number" min="0" step="1000" value="0"><small class="field-help">Khoản trả trước được trừ vào công nợ tiền thuê, không phải tiền cọc hoàn lại.</small></label></div>
+      <label>Phương thức thanh toán trước<select name="payment_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label>
       <label>Ghi chú<textarea name="notes" rows="2" placeholder="Ghi chú cho hợp đồng (nếu có)"></textarea></label>
       <div class="document-upload"><b>Ảnh hợp đồng giấy</b><small>Chụp lại tờ hợp đồng đã ký để xem lại sau (tối đa 4 ảnh). Chụp sai hoặc mờ: bấm × để xóa rồi chụp lại.</small><div class="upload-buttons"><label class="upload-button">📷 Chụp ảnh<input id="contractPhotoCamera" type="file" accept="image/*" capture="environment"></label><label class="upload-button">🖼️ Chọn từ máy<input id="contractPhotoGallery" type="file" accept="image/*" multiple></label></div><div id="contractPhotoThumbs" class="doc-thumbs"></div></div>
       <p id="contractFormMessage" class="form-message"></p>
@@ -389,6 +389,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="config.js"></script>
-  <script src="app.js?v=46"></script>
+  <script src="app.js?v=47"></script>
 </body>
 </html>

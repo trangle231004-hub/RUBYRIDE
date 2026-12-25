@@ -1771,3 +1771,71 @@ body{
   .expense-custom #expenseApply{width:100%}
   .expense-category-list{grid-template-columns:minmax(0,1fr)}
 }
+
+.app .search-panel.home-rental-tools{
+  margin:10px 0 12px;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none;
+}
+.app input[type="search"],.app-dialog input[type="search"]{
+  min-height:46px;
+  padding:10px 13px;
+  border:1px solid #ded3d0;
+  border-radius:12px;
+  background:#fffdfc;
+  box-shadow:none;
+  appearance:none;
+  -webkit-appearance:none;
+  transition:border-color .16s,background-color .16s;
+}
+.app input[type="search"]:focus,.app-dialog input[type="search"]:focus{
+  border-color:#b68790;
+  background:#fff;
+  box-shadow:none;
+}
+.app .search-box,.app-dialog .search-box{
+  display:flex;
+  align-items:center;
+  min-height:46px;
+  padding:0 8px 0 12px;
+  border:1px solid #ded3d0;
+  border-radius:12px;
+  background:#fffdfc;
+  box-shadow:none;
+  transition:border-color .16s,background-color .16s;
+}
+.app .search-box:focus-within,.app-dialog .search-box:focus-within{
+  border-color:#b68790;
+  background:#fff;
+  box-shadow:none;
+}
+.app .search-box>input[type="search"],
+.app-dialog .search-box>input[type="search"]{
+  width:100%;
+  height:44px;
+  min-height:0;
+  margin:0;
+  padding:0 36px 0 34px!important;
+  border:0!important;
+  border-radius:0!important;
+  background:transparent!important;
+  box-shadow:none!important;
+  outline:0!important;
+}
+.search-box input[type="search"]::-webkit-search-cancel-button,
+.search-box input[type="search"]::-webkit-search-decoration{
+  display:none;
+}
+.search-box .search-ico{left:11px;color:#827779}
+.search-box .search-clear{
+  right:6px;
+  width:28px;
+  height:28px;
+  border-radius:50%;
+  background:transparent;
+  color:#74686a;
+}
+.search-box .search-clear:hover{background:#f0e8e6;color:#62494d}

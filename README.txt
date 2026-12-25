@@ -17,12 +17,12 @@ CHUC NANG
 - Hop dong: hien thi hop dong dang hoat dong va lich su hop dong da hoan tat; moi the hop dong co the bam de xem chi tiet.
 - Tim khach hang: nhap ten hoac so dien thoai; ung dung truy van Supabase theo tu khoa va gioi han ket qua, khong tai toan bo danh sach khach hang ve may.
 - Chon khach hang: thong tin ho ten, so dien thoai, giay to, quoc tich va dia chi tu dong dien; co the kiem tra/chinh sua truoc khi tao hop dong.
-- Tao hop dong: chon khach hang co san hoac them khach hang moi; chon mot hoac nhieu xe dang ranh; chon han tra; nhap gia/ngay thu cong neu can; nhap tien coc yeu cau/da nhan va phuong thuc thanh toan.
-- Chi tiet hop dong: xem khach hang, giay to/anh dinh kem, cac xe, thoi gian thue, han tra, tong tien, da thu, con phai thu va tien coc dang giu.
+- Tao hop dong: chon khach hang co san hoac them khach hang moi; chon mot hoac nhieu xe dang ranh; chon han tra; nhap gia/ngay thu cong neu can; nhap giam gia va tien khach thanh toan truoc.
+- Chi tiet hop dong: xem khach hang, giay to/anh dinh kem, cac xe, thoi gian thue, han tra, tong tien sau giam gia, da thu, con phai thu va tien coc dang giu.
 - Thanh toan them: ghi nhan khoan tien khach tra bo sung, phuong thuc va ghi chu; co the thu no ca sau khi hop dong da hoan tat.
 - Gia han: chon han tra moi, nhap so ngay va tien gia han; tien gia han duoc cong vao gia tri hop dong.
 - Tra xe: xac nhan tung xe; nhap so tien coc thuc te hoan lai neu co; he thong cap nhat ngay tra, tinh lai so ngay thue, chuyen xe ve Dang ranh va tu dong hoan tat hop dong khi tat ca xe da tra.
-- Tao hop dong goi RPC public.v3_create_contract trong Supabase. Thoi diem bat dau thue do RPC lay theo thoi diem hien tai; han tra gui kem mui gio ISO.
+- Tao hop dong goi RPC public.v3_create_contract_with_discount trong Supabase. Thoi diem bat dau thue do RPC lay theo thoi diem hien tai; han tra gui kem mui gio ISO.
 - Neu quy tac gia khong khop, nhap gia/ngay cho tung xe. Gia nhap tay se duoc dong bang tren dong xe cua hop dong.
 
 LUU Y KIEM THU
@@ -56,8 +56,16 @@ MIGRATION SQL BAT BUOC CHO NGHIEP VU HOP DONG
 1) Dang nhap Supabase Dashboard > SQL Editor.
 2) Mo file SUPABASE_CONTRACT_OPERATIONS.sql trong goi ZIP, sao chep toan bo noi dung va chay mot lan.
 3) File nay tao 3 RPC: v3_add_contract_payment, v3_extend_contract_vehicle, v3_return_contract_vehicle. Khong xoa hay tao lai cac bang du lieu hien co.
-4) Sau khi SQL chay thanh cong, deploy thu muc rubyride-v3 len Netlify.
-5) Dang xuat/dang nhap lai neu can, sau do test tren mot hop dong thu nghiem.
+4) Chay them file SUPABASE_CONTRACT_DISCOUNTS.sql de tao cot giam gia va RPC tao hop dong co giam gia/thanh toan truoc.
+5) Sau khi SQL chay thanh cong, deploy thu muc rubyride-v3 len Netlify.
+6) Dang xuat/dang nhap lai neu can, sau do test tren mot hop dong thu nghiem.
+
+CAP NHAT GIAM GIA VA TIEN KHACH THANH TOAN TRUOC
+- Chay SUPABASE_CONTRACT_DISCOUNTS.sql sau SUPABASE_CONTRACT_OPERATIONS.sql va SUPABASE_MODEL_PRICE_RULES.sql, truoc khi deploy giao dien moi.
+- Neu chay lai SUPABASE_CONTRACT_OPERATIONS.sql, chay lai file giam gia nay sau cung de cap nhat bao cao cong no.
+- Giam gia duoc tru khoi tien thue ban dau; phi gia han ve sau khong ap dung giam gia.
+- Tien khach thanh toan truoc duoc ghi nhan la khoan thu tien thue, khong phai tien coc hoan lai.
+- Du lieu tien coc cua cac hop dong cu duoc giu nguyen, khong chuyen doi thanh giam gia.
 
 XOA HOP DONG VINH VIEN
 - Muon bat nut "Xoa hop dong", chay file SUPABASE_DELETE_CONTRACT.sql trong Supabase SQL Editor truoc khi deploy.
