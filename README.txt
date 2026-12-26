@@ -57,8 +57,9 @@ MIGRATION SQL BAT BUOC CHO NGHIEP VU HOP DONG
 2) Mo file SUPABASE_CONTRACT_OPERATIONS.sql trong goi ZIP, sao chep toan bo noi dung va chay mot lan.
 3) File nay tao 3 RPC: v3_add_contract_payment, v3_extend_contract_vehicle, v3_return_contract_vehicle. Khong xoa hay tao lai cac bang du lieu hien co.
 4) Chay them file SUPABASE_CONTRACT_DISCOUNTS.sql de tao cot giam gia va RPC tao hop dong co giam gia/thanh toan truoc.
-5) Sau khi SQL chay thanh cong, deploy thu muc rubyride-v3 len Netlify.
-6) Dang xuat/dang nhap lai neu can, sau do test tren mot hop dong thu nghiem.
+5) Chay them file SUPABASE_RETURN_REFUND.sql de cap nhat RPC tra xe, ho tro hoan tien cho khach va ghi nhan hoan tien.
+6) Sau khi SQL chay thanh cong, deploy thu muc rubyride-v3 len Netlify.
+7) Dang xuat/dang nhap lai neu can, sau do test tren mot hop dong thu nghiem.
 
 CAP NHAT GIAM GIA VA TIEN KHACH THANH TOAN TRUOC
 - Chay SUPABASE_CONTRACT_DISCOUNTS.sql sau SUPABASE_CONTRACT_OPERATIONS.sql va SUPABASE_MODEL_PRICE_RULES.sql, truoc khi deploy giao dien moi.
@@ -66,6 +67,12 @@ CAP NHAT GIAM GIA VA TIEN KHACH THANH TOAN TRUOC
 - Giam gia duoc tru khoi tien thue ban dau; phi gia han ve sau khong ap dung giam gia.
 - Tien khach thanh toan truoc duoc ghi nhan la khoan thu tien thue, khong phai tien coc hoan lai.
 - Du lieu tien coc cua cac hop dong cu duoc giu nguyen, khong chuyen doi thanh giam gia.
+
+HOAN TIEN VA TRANG THAI THANH TOAN
+- Chay SUPABASE_RETURN_REFUND.sql sau SUPABASE_CONTRACT_OPERATIONS.sql de them truong hoan tien cho khach khi tra xe.
+- Lua chon Hoan tien cho khach duoc ghi thanh payment_type='refund', lam giam tong tien hop dong va cong no tuong ung.
+- Lua chon Tien coc hoan lai van chi giam tien coc dang giu, khong lam giam tong tien thue.
+- Tren danh sach va chi tiet hop dong se hien thi Da thanh toan hoac Chua thanh toan du va so tien con thieu.
 
 XOA HOP DONG VINH VIEN
 - Muon bat nut "Xoa hop dong", chay file SUPABASE_DELETE_CONTRACT.sql trong Supabase SQL Editor truoc khi deploy.

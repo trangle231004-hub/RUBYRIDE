@@ -124,9 +124,11 @@ begin
   contract_val as (
     select c.id, c.status, c.signed_at, c.discount_amount,
            coalesce(sum(v.rental_value), 0) as rental_subtotal,
+           coalesce((select sum(p.amount) from public.payments p where p.contract_id=c.id and p.payment_type='refund' and p.direction='out'),0) as refund_out,
            greatest(coalesce(sum(v.rental_value), 0) - coalesce(c.discount_amount, 0), 0)
-             + coalesce(sum(v.extension_value), 0) as value,
-           coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from public.payments p where p.contract_id = c.id), 0) as net_paid,
+             + coalesce(sum(v.extension_value), 0)
+             - coalesce((select sum(p.amount) from public.payments p where p.contract_id=c.id and p.payment_type='refund' and p.direction='out'),0) as value,
+           coalesce((select sum(case when p.direction = 'in' then p.amount when p.payment_type = 'deposit' then -p.amount else 0 end) from public.payments p where p.contract_id = c.id), 0) as net_paid,
            coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from public.payments p where p.contract_id = c.id and p.payment_type = 'deposit'), 0) as deposit_net
     from public.contracts c
     left join cv_val v on v.contract_id = c.id

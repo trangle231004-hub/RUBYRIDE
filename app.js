@@ -191,7 +191,7 @@
     if (!host) return;
     host.innerHTML = '<div class="loading-panel">Đang tải hợp đồng đang hoạt động...</div>';
     let rentalQuery = db.from("contract_vehicles")
-      .select("id,contract_id,rental_start_at,planned_return_at,actual_return_at,daily_rate,billable_days,line_total,status,notes,updated_at,contracts!inner(id,contract_code,status,notes,signed_at,created_at,updated_at,customer:customers(full_name,phone,document_number,nationality,address)),vehicle:vehicles(vehicle_code,model,license_plate)")
+      .select("id,contract_id,rental_start_at,planned_return_at,actual_return_at,daily_rate,billable_days,line_total,status,notes,updated_at,contracts!inner(id,contract_code,status,notes,signed_at,created_at,updated_at,discount_amount,customer:customers(full_name,phone,document_number,nationality,address)),vehicle:vehicles(vehicle_code,model,license_plate)")
       .order("planned_return_at", { ascending:true, nullsFirst:false });
     if (target !== "#contractList") rentalQuery = rentalQuery.eq("status", "active").eq("contracts.status", "active");
     const { data, error } = await rentalQuery;
@@ -204,6 +204,32 @@
       const contract = item.contracts || {};
       if (!groups.has(item.contract_id)) groups.set(item.contract_id, { id:item.contract_id, contract, vehicles:[] });
       groups.get(item.contract_id).vehicles.push(item);
+    }
+    const rentalGroups = [...groups.values()];
+    if (rentalGroups.length) {
+      const contractIds = rentalGroups.map(group => group.id);
+      const vehicleIds = rentalGroups.flatMap(group => group.vehicles.map(vehicle => vehicle.id));
+      const [paymentRes, extensionRes] = await Promise.all([
+        db.from("payments").select("contract_id,direction,amount,payment_type").in("contract_id", contractIds),
+        vehicleIds.length ? db.from("extensions").select("contract_vehicle_id,additional_amount").in("contract_vehicle_id", vehicleIds) : Promise.resolve({ data: [] })
+      ]);
+      if (!paymentRes.error) {
+        const paymentsByContract = new Map();
+        (paymentRes.data || []).forEach(payment => paymentsByContract.set(payment.contract_id, [...(paymentsByContract.get(payment.contract_id) || []), payment]));
+        const extensionsByVehicle = new Map();
+        (extensionRes.data || []).forEach(extension => extensionsByVehicle.set(extension.contract_vehicle_id, (extensionsByVehicle.get(extension.contract_vehicle_id) || 0) + Number(extension.additional_amount || 0)));
+        rentalGroups.forEach(group => {
+          const contractPayments = paymentsByContract.get(group.id) || [];
+          const rentalSubtotal = group.vehicles.reduce((sum, vehicle) => sum + Number(vehicle.line_total || 0), 0);
+          const extensionTotal = group.vehicles.reduce((sum, vehicle) => sum + (vehicle.status === "returned" ? 0 : (extensionsByVehicle.get(vehicle.id) || 0)), 0);
+          const discount = Number(group.contract.discount_amount || 0);
+          const customerRefund = contractPayments.filter(payment => payment.direction === "out" && payment.payment_type === "refund").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+          const contractTotal = Math.max(0, rentalSubtotal - discount) + extensionTotal - customerRefund;
+          const received = contractPayments.filter(payment => payment.direction === "in").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+          const depositRefunded = contractPayments.filter(payment => payment.direction === "out" && payment.payment_type === "deposit").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+          group.payment = { contractTotal: Math.max(0, contractTotal), balance: Math.max(0, contractTotal - (received - depositRefunded)) };
+        });
+      }
     }
     if (target === "#calendarList") { calendarGroupsCache = [...groups.values()]; renderCalendarList(); return; }
     if (target === "#contractList") { contractGroupsCache = [...groups.values()]; renderContractList(); return; }
@@ -1044,11 +1070,12 @@
     const rentalSubtotal = vehiclesForContract.reduce((sum,v)=>sum+Number(v.line_total || 0),0);
     const extensionTotal = vehiclesForContract.reduce((sum,v)=>sum+(v.status === "returned" ? 0 : (extByVehicle.get(v.id) || 0)),0);
     const discountAmount = Number(contract.discount_amount || 0);
-    const contractTotal = Math.max(0, rentalSubtotal - discountAmount) + extensionTotal;
+    const customerRefund = payments.filter(p=>p.direction === "out" && p.payment_type === "refund").reduce((sum,p)=>sum+Number(p.amount||0),0);
+    const contractTotal = Math.max(0, Math.max(0, rentalSubtotal - discountAmount) + extensionTotal - customerRefund);
     const received = payments.filter(p=>p.direction === "in").reduce((sum,p)=>sum+Number(p.amount||0),0);
-    const refunded = payments.filter(p=>p.direction === "out").reduce((sum,p)=>sum+Number(p.amount||0),0);
     const depositNet = payments.filter(p=>p.payment_type === "deposit").reduce((sum,p)=>sum+(p.direction === "in" ? Number(p.amount||0) : -Number(p.amount||0)),0);
-    const netPaid = received - refunded, balance = contractTotal - netPaid;
+    const depositRefunded = payments.filter(p=>p.direction === "out" && p.payment_type === "deposit").reduce((sum,p)=>sum+Number(p.amount||0),0);
+    const netPaid = received - depositRefunded, balance = contractTotal - netPaid;
     const customer = contract.customer || {};
     host.innerHTML = `
       <div class="detail-contract-head"><div><p class="eyebrow">CHI TIẾT GIAO DỊCH</p><div class="head-row"><h2>${moneySafeText(contract.contract_code)}</h2><button type="button" class="icon-act" data-edit-contract title="Chỉnh sửa hợp đồng" aria-label="Chỉnh sửa hợp đồng">${ICON.edit}</button><button type="button" class="icon-act danger" data-delete-contract title="Xóa hợp đồng" aria-label="Xóa hợp đồng">${ICON.trash}</button></div><span class="status-pill ${contract.status === "active" ? "status-rented" : "status-available"}">${contract.status === "active" ? "Đang hoạt động" : contract.status === "completed" ? "Đã hoàn tất" : "Đã hủy"}</span></div><small>Ngày tạo: ${formatDateTime(contract.signed_at)}</small></div>
@@ -1056,8 +1083,8 @@
         <details class="detail-accordion"><summary><span>Thông tin giấy tờ & địa chỉ</span></summary><div class="detail-accordion-content"><div class="detail-grid"><div><small>Loại giấy tờ</small><b>${moneySafeText(({cccd:"CCCD",passport:"Passport",other:"Khác"})[customer.document_type] || customer.document_type || "—")}</b></div><div><small>Số giấy tờ</small><b>${moneySafeText(customer.document_number || "—")}</b></div><div><small>Quốc tịch</small><b>${moneySafeText(customer.nationality || "—")}</b></div><div><small>Địa chỉ</small><b>${moneySafeText(customer.address || "—")}</b></div></div></div></details>
       </section>
       <section class="detail-section"><h3>Xe (${vehiclesForContract.length})</h3>${vehiclesForContract.map(v=>{const car=v.vehicle||{};return `<div class="detail-vehicle"><div><b>${moneySafeText(car.vehicle_code || "Xe")}</b><small>${moneySafeText([car.model,car.license_plate].filter(Boolean).join(" · "))}</small><small>Thuê từ: ${formatDateFull(v.rental_start_at)}</small><small>Hạn trả: <b>${formatDateFull(v.planned_return_at)}</b></small><small>${v.actual_return_at ? "Đã trả: "+formatDateFull(v.actual_return_at) : "Đang thuê"} · ${v.billable_days || 0} ngày · ${formatMoney(v.daily_rate)}/ngày</small>${v.notes ? `<small class="muted" style="white-space:pre-line">${moneySafeText(v.notes)}</small>` : ""}</div><span class="status-pill ${v.status === "active" ? "status-rented" : "status-available"}">${v.status === "active" ? "Đang thuê" : "Đã trả"}</span>${v.status === "active" && contract.status === "active" ? `<div class="detail-vehicle-actions"><button type="button" class="secondary" data-extend-vehicle="${v.id}">Gia hạn</button><button type="button" class="secondary" data-return-vehicle="${v.id}">Trả xe</button><button type="button" class="secondary" data-swap-vehicle="${v.id}" data-vehicle-id="${v.vehicle_id || ""}" data-code="${moneySafeText(car.vehicle_code || "Xe")}">${ICON.swap}Đổi xe</button></div>` : ""}</div>`}).join("")}</section>
-      <section class="detail-section"><h3>Thanh toán & công nợ</h3><div class="financial-grid"><div><small>Giá trị hợp đồng</small><b>${formatMoney(contractTotal)}</b></div><div><small>Giảm giá</small><b>${formatMoney(discountAmount)}</b></div><div><small>Tổng đã thu</small><b>${formatMoney(netPaid)}</b></div><div><small>Còn phải thu</small><b class="${balance>0?"amount-due":"amount-ok"}">${formatMoney(Math.max(0,balance))}</b></div>${Number(contract.deposit_required || 0) > 0 ? `<div><small>Cọc yêu cầu (hợp đồng cũ)</small><b>${formatMoney(contract.deposit_required)}</b></div>` : ""}<div><small>Đang giữ cọc</small><b>${formatMoney(depositNet)}</b></div></div>
-      ${payments.length ? `<details class="detail-accordion"><summary><span>Lịch sử giao dịch</span><small>${payments.length} giao dịch</small></summary><div class="detail-accordion-content"><div class="payment-list">${payments.map(p=>`<div><span>${p.direction === "in" ? "＋ Thu" : "− Hoàn"} · ${moneySafeText(({deposit:"Tiền cọc",rental:"Tiền thuê",other:"Khác"})[p.payment_type] || p.payment_type)}</span><b>${formatMoney(p.amount)}</b><small>${formatDateTime(p.paid_at)} · ${moneySafeText(p.payment_method || "")}</small></div>`).join("")}</div></div></details>` : '<small class="muted detail-empty-history">Chưa có giao dịch.</small>'}
+      <section class="detail-section"><h3>Thanh toán & công nợ</h3><div class="financial-grid"><div><small>Giá trị hợp đồng</small><b>${formatMoney(contractTotal)}</b></div><div><small>Giảm giá</small><b>${formatMoney(discountAmount)}</b></div><div><small>Hoàn tiền cho khách</small><b>${formatMoney(customerRefund)}</b></div><div><small>Tổng đã thu</small><b>${formatMoney(netPaid)}</b></div><div><small>Còn phải thu</small><b class="${balance>0?"amount-due":"amount-ok"}">${formatMoney(Math.max(0,balance))}</b></div><div><small>Trạng thái thanh toán</small><b class="${balance>0?"amount-due":"amount-ok"}">${balance>0 ? "Chưa thanh toán đủ" : "Đã thanh toán"}</b></div>${Number(contract.deposit_required || 0) > 0 ? `<div><small>Cọc yêu cầu (hợp đồng cũ)</small><b>${formatMoney(contract.deposit_required)}</b></div>` : ""}<div><small>Đang giữ cọc</small><b>${formatMoney(depositNet)}</b></div></div>
+      ${payments.length ? `<details class="detail-accordion"><summary><span>Lịch sử giao dịch</span><small>${payments.length} giao dịch</small></summary><div class="detail-accordion-content"><div class="payment-list">${payments.map(p=>`<div><span>${p.direction === "in" ? "＋ Thu" : "− Hoàn"} · ${moneySafeText(({deposit:"Tiền cọc",rental:"Tiền thuê",refund:"Hoàn tiền cho khách",other:"Khác"})[p.payment_type] || p.payment_type)}</span><b>${formatMoney(p.amount)}</b><small>${formatDateTime(p.paid_at)} · ${moneySafeText(p.payment_method || "")}</small></div>`).join("")}</div></div></details>` : '<small class="muted detail-empty-history">Chưa có giao dịch.</small>'}
       <details class="detail-accordion"><summary><span>Ghi nhận khoản thu</span><small>Thu tiền thuê, cọc hoặc khoản khác</small></summary><div class="detail-accordion-content">
         <form id="addPaymentForm" class="detail-action-form"><h4>Thông tin khoản thu</h4><div class="form-row"><label>Loại khoản thu<select name="payment_type"><option value="rental">Tiền thuê</option><option value="deposit">Tiền cọc</option><option value="other">Khác</option></select></label><label>Số tiền (₫)<input name="amount" type="number" min="0" step="1000" required></label><label>Phương thức<select name="payment_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label></div><label>Ghi chú<input name="notes" placeholder="Ví dụ: Khách thanh toán tiền thuê"></label><button class="primary" type="submit">Ghi nhận thanh toán</button><p class="form-message" id="paymentMessage"></p></form>
       </div></details></section>
@@ -1162,16 +1189,66 @@
   function returnContractVehicle(contractVehicleId, contractId) {
     const form=$("#returnForm");form.reset();
     form.elements.contract_vehicle_id.value=contractVehicleId;form.elements.contract_id.value=contractId;
-    form.elements.refund_deposit.value="0";$("#returnMessage").textContent="";$("#returnDialog").showModal();
+    form.elements.refund_deposit.value="0";form.elements.refund_customer.value="0";$("#returnMessage").textContent="";$("#returnDialog").showModal();
+    $("#returnPaymentHint").textContent="Đang kiểm tra công nợ hợp đồng...";
+    loadReturnPaymentHint(contractVehicleId, contractId);
   }
+
+  async function loadReturnPaymentHint(contractVehicleId, contractId) {
+    const hint=$("#returnPaymentHint");
+    try {
+      const [contractRes,vehicleRes,paymentRes,extensionRes]=await Promise.all([
+        db.from("contracts").select("discount_amount").eq("id",contractId).single(),
+        db.from("contract_vehicles").select("id,status,line_total").eq("contract_id",contractId),
+        db.from("payments").select("direction,amount,payment_type").eq("contract_id",contractId),
+        db.from("extensions").select("contract_vehicle_id,additional_amount").in("contract_vehicle_id",(await db.from("contract_vehicles").select("id").eq("contract_id",contractId)).data?.map(item=>item.id)||[])
+      ]);
+      const error=contractRes.error||vehicleRes.error||paymentRes.error||extensionRes.error;
+      if(error) throw error;
+      const vehicles=vehicleRes.data||[], payments=paymentRes.data||[], extensions=extensionRes.data||[];
+      const extensionByVehicle=new Map();
+      extensions.forEach(extension=>extensionByVehicle.set(extension.contract_vehicle_id,(extensionByVehicle.get(extension.contract_vehicle_id)||0)+Number(extension.additional_amount||0)));
+      const rentalSubtotal=vehicles.reduce((sum,vehicle)=>sum+Number(vehicle.line_total||0),0);
+      const extensionTotal=vehicles.reduce((sum,vehicle)=>sum+(vehicle.status==="returned"?0:(extensionByVehicle.get(vehicle.id)||0)),0);
+      const refunded=payments.filter(payment=>payment.direction==="out"&&payment.payment_type==="refund").reduce((sum,payment)=>sum+Number(payment.amount||0),0);
+      const contractTotal=Math.max(0,Math.max(0,rentalSubtotal-Number(contractRes.data?.discount_amount||0))+extensionTotal-refunded);
+      const received=payments.filter(payment=>payment.direction==="in").reduce((sum,payment)=>sum+Number(payment.amount||0),0);
+      const depositRefunded=payments.filter(payment=>payment.direction==="out"&&payment.payment_type==="deposit").reduce((sum,payment)=>sum+Number(payment.amount||0),0);
+      const balance=Math.max(0,contractTotal-(received-depositRefunded));
+      hint.textContent=balance>0
+        ? `Khách cần thanh toán trước khi trả xe. Còn thiếu: ${formatMoney(balance)}.`
+        : "Hợp đồng đã thanh toán đủ. Có thể xác nhận trả xe.";
+      hint.dataset.contractBalance=String(balance);
+    } catch(error) {
+      hint.textContent="Không kiểm tra được công nợ. Vui lòng thử lại.";
+    }
+  }
+
+  $("#returnForm").elements.refund_customer.addEventListener("input", event=>{
+    const hint=$("#returnPaymentHint");
+    const base=Number(hint.dataset.contractBalance||0);
+    if(!base) return;
+    const refund=Number(event.currentTarget.value||0);
+    const outstanding=Math.max(0,base-refund);
+    hint.textContent=outstanding>0
+      ? `Khách cần thanh toán trước khi trả xe. Còn thiếu: ${formatMoney(outstanding)}.`
+      : "Hợp đồng đã thanh toán đủ. Có thể xác nhận trả xe.";
+  });
 
   $("#returnForm").addEventListener("submit",async event=>{
     event.preventDefault();const form=event.currentTarget;
-    const vehicleId=form.elements.contract_vehicle_id.value,contractId=form.elements.contract_id.value,refund=Number(form.elements.refund_deposit.value||0);
+    const vehicleId=form.elements.contract_vehicle_id.value,contractId=form.elements.contract_id.value,refund=Number(form.elements.refund_deposit.value||0),refundCustomer=Number(form.elements.refund_customer.value||0);
     if(!Number.isFinite(refund)||refund<0){$("#returnMessage").textContent="Số tiền hoàn cọc không hợp lệ.";return;}
+    if(!Number.isFinite(refundCustomer)||refundCustomer<0){$("#returnMessage").textContent="Số tiền hoàn tiền cho khách không hợp lệ.";return;}
+    const hint=$("#returnPaymentHint");
+    const outstanding=Math.max(0,Number(hint.dataset.contractBalance||0)-refundCustomer);
+    if(outstanding>0){
+      $("#returnMessage").textContent=`Khách cần thanh toán ${formatMoney(outstanding)} trước khi trả xe.`;
+      return;
+    }
     if(!(await confirmAction({ title: "Xác nhận trả xe?", message: "Xe sẽ chuyển về trạng thái Đang rảnh và hợp đồng được cập nhật.", confirmText: "Đã trả xe" })))return;
     const button=$("#saveReturn");button.disabled=true;
-    const {error}=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value});
+    const {error}=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value,p_refund_customer:refundCustomer,p_refund_customer_method:form.elements.refund_customer_method.value});
     button.disabled=false;
     if(error){$("#returnMessage").textContent="Không thể xác nhận trả xe: "+dbErrorText(error);return;}
     $("#returnDialog").close();toast("Đã xác nhận trả xe và cập nhật trạng thái xe.");await openContractDetail(contractId, false);await loadVehicles();await loadDashboard();await loadActiveRentals("#contractList");
@@ -1876,6 +1953,12 @@
   }
   function renderRentalCard(group) {
     const contract = group.contract || {}, customer = contract.customer || {}, key = groupState(group);
+    const payment = group.payment || null;
+    const paymentStatus = payment
+      ? (payment.balance > 0
+          ? `<span class="due-tag due-late">Chưa thanh toán · ${formatMoney(payment.balance)}</span>`
+          : `<span class="due-tag due-normal">Đã thanh toán</span>`)
+      : "";
     const dueList = group.vehicles.filter(v => v.status === "active").map(v => v.planned_return_at).filter(Boolean).sort();
     const due = dueList[0] || group.vehicles.map(v => v.planned_return_at).filter(Boolean).sort()[0];
     const names = group.vehicles.map(item => { const v = item.vehicle || {}; return [v.vehicle_code, v.model, v.license_plate].filter(Boolean).join(" · "); }).filter(Boolean);
@@ -1905,7 +1988,7 @@
       : "";
     return `<article class="rental-card">
       <button type="button" class="rental-card-button" data-open-contract="${group.id}">
-        <div class="rental-card-top"><div><div class="rental-code">${moneySafeText(contract.contract_code || "Hợp đồng")}</div><div class="rental-customer">${moneySafeText(customer.full_name || "Khách chưa có tên")}</div><small class="rental-phone">${moneySafeText(customer.phone || "")}</small></div><span class="due-tag ${state.cls}">${state.label}</span></div>
+        <div class="rental-card-top"><div><div class="rental-code">${moneySafeText(contract.contract_code || "Hợp đồng")}</div><div class="rental-customer">${moneySafeText(customer.full_name || "Khách chưa có tên")}</div><small class="rental-phone">${moneySafeText(customer.phone || "")}</small></div><div class="rental-card-status"><span class="due-tag ${state.cls}">${state.label}</span>${paymentStatus}</div></div>
         <div class="rental-vehicle">🛵 ${moneySafeText(names.join(" / ") || "Chưa có thông tin xe")}</div>
         <div class="rental-due"><span>${line}</span><span class="detail-hint">Chi tiết →</span></div>
       </button>${quickActions}${reminderAction}</article>`;
@@ -1977,7 +2060,7 @@
       const [vehicleRes, vehiclesRes, paymentsRes, priceRulesRes, contractRes] = await Promise.all([
         db.from("contract_vehicles").select("id,contract_id,rental_start_at,planned_return_at,daily_rate,line_total,status,vehicle:vehicles(vehicle_code,model,vehicle_type)").eq("id", contractVehicleId).eq("contract_id", contractId).single(),
         db.from("contract_vehicles").select("id,status,line_total").eq("contract_id", contractId),
-        db.from("payments").select("direction,amount").eq("contract_id", contractId),
+        db.from("payments").select("direction,amount,payment_type").eq("contract_id", contractId),
         db.from("price_rules").select("id,name,vehicle_model,vehicle_type,min_billable_days,max_billable_days,daily_price,effective_from,effective_until,is_active").eq("is_active", true),
         db.from("contracts").select("discount_amount").eq("id", contractId).single()
       ]);
@@ -1998,8 +2081,14 @@
       const currentVehicleTotal = Number(vehicle.line_total || 0) + (extensionTotals.get(vehicle.id) || 0);
       const rentalSubtotal = contractVehicles.reduce((sum, item) => sum + Number(item.line_total || 0), 0);
       const extensionTotal = contractVehicles.reduce((sum, item) => sum + (item.status === "returned" ? 0 : (extensionTotals.get(item.id) || 0)), 0);
-      const contractTotal = Math.max(0, rentalSubtotal - Number(contractRes.data.discount_amount || 0)) + extensionTotal;
-      const netPaid = (paymentsRes.data || []).reduce((sum, payment) => sum + (payment.direction === "in" ? Number(payment.amount || 0) : -Number(payment.amount || 0)), 0);
+      const paymentsForContract = paymentsRes.data || [];
+      const customerRefund = paymentsForContract.filter(payment => payment.direction === "out" && payment.payment_type === "refund").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+      const contractTotal = Math.max(0, Math.max(0, rentalSubtotal - Number(contractRes.data.discount_amount || 0)) + extensionTotal - customerRefund);
+      const netPaid = paymentsForContract.reduce((sum, payment) => {
+        if (payment.direction === "in") return sum + Number(payment.amount || 0);
+        if (payment.payment_type === "deposit") return sum - Number(payment.amount || 0);
+        return sum;
+      }, 0);
       extState = {
         ready: true, oldReturn, start: startDate, rate: Number(vehicle.daily_rate) || 0, touched: false,
         model: vehicleInfo.model || "", vehicleType: vehicleInfo.vehicle_type || "",

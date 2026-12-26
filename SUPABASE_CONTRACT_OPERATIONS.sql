@@ -72,10 +72,15 @@ begin
 end;
 $$;
 
+drop function if exists public.v3_return_contract_vehicle(uuid,numeric,text);
+drop function if exists public.v3_return_contract_vehicle(uuid,numeric,text,numeric,text);
+
 create or replace function public.v3_return_contract_vehicle(
   p_contract_vehicle_id uuid,
   p_refund_deposit numeric default 0,
-  p_refund_method text default 'cash'
+  p_refund_method text default 'cash',
+  p_refund_customer numeric default 0,
+  p_refund_customer_method text default 'cash'
 ) returns jsonb
 language plpgsql
 security invoker
@@ -86,12 +91,21 @@ declare
   v_item public.contract_vehicles%rowtype;
   v_returned_at timestamptz := now();
   v_deposit_balance numeric := 0;
+  v_net_paid numeric := 0;
+  v_billable_days integer := 0;
+  v_actual_line_total numeric(14,2) := 0;
+  v_contract_total numeric(14,2) := 0;
+  v_discount_amount numeric(14,2) := 0;
+  v_existing_customer_refund numeric(14,2) := 0;
+  v_deposit_out numeric(14,2) := 0;
   v_active_count integer := 0;
   v_contract_status text;
 begin
   if v_owner is null then raise exception 'Bạn cần đăng nhập.'; end if;
   if p_refund_deposit is null or p_refund_deposit < 0 then raise exception 'Số tiền hoàn cọc không hợp lệ.'; end if;
+  if p_refund_customer is null or p_refund_customer < 0 then raise exception 'Số tiền hoàn tiền cho khách không hợp lệ.'; end if;
   if p_refund_method not in ('cash','bank_transfer','card','other') then raise exception 'Phương thức hoàn cọc không hợp lệ.'; end if;
+  if p_refund_customer_method not in ('cash','bank_transfer','card','other') then raise exception 'Phương thức hoàn tiền cho khách không hợp lệ.'; end if;
 
   select cv.* into v_item
   from public.contract_vehicles cv
@@ -111,9 +125,51 @@ begin
   where p.contract_id=v_item.contract_id and p.payment_type='deposit';
   if p_refund_deposit > v_deposit_balance then raise exception 'Số tiền hoàn cọc vượt quá tiền cọc đang giữ.'; end if;
 
+  select coalesce(sum(case when p.direction='in' then p.amount else -p.amount end),0)
+    into v_net_paid
+  from public.payments p
+  where p.contract_id=v_item.contract_id;
+  if p_refund_customer > greatest(v_net_paid,0) then raise exception 'Số tiền hoàn cho khách vượt quá số tiền đã thu thực tế.'; end if;
+
+  v_billable_days := public.v3_calculate_billable_days(v_item.rental_start_at,v_returned_at);
+  v_actual_line_total := round(coalesce(v_item.daily_rate,0) * greatest(v_billable_days,1),2);
+
+  select coalesce(c.discount_amount,0) into v_discount_amount
+  from public.contracts c
+  where c.id=v_item.contract_id and c.owner_id=v_owner;
+  select coalesce(sum(p.amount),0) into v_existing_customer_refund
+  from public.payments p
+  where p.contract_id=v_item.contract_id and p.payment_type='refund' and p.direction='out';
+  select coalesce(sum(p.amount),0) into v_deposit_out
+  from public.payments p
+  where p.contract_id=v_item.contract_id and p.payment_type='deposit' and p.direction='out';
+
+  select coalesce(sum(
+    case
+      when cv.id=v_item.id then v_actual_line_total
+      when cv.status='returned' then coalesce(cv.line_total,0)
+      else coalesce(cv.line_total,0)+coalesce((
+        select sum(e.additional_amount) from public.extensions e
+        where e.contract_vehicle_id=cv.id
+      ),0)
+    end
+  ),0) into v_contract_total
+  from public.contract_vehicles cv
+  where cv.contract_id=v_item.contract_id and cv.status<> 'cancelled';
+  v_contract_total := greatest(v_contract_total-v_discount_amount-v_existing_customer_refund-p_refund_customer,0);
+
+  select coalesce(sum(case when p.direction='in' then p.amount else 0 end),0)-v_deposit_out
+    into v_net_paid
+  from public.payments p
+  where p.contract_id=v_item.contract_id;
+  if v_contract_total>v_net_paid then
+    raise exception 'Khách cần thanh toán trước khi trả xe. Còn thiếu %.', trim(to_char(v_contract_total-v_net_paid,'FM999999999999999990.00'));
+  end if;
+
   update public.contract_vehicles
   set actual_return_at=v_returned_at,
-      billable_days=public.v3_calculate_billable_days(rental_start_at,v_returned_at),
+      billable_days=v_billable_days,
+      line_total=v_actual_line_total,
       status='returned'
   where id=p_contract_vehicle_id;
 
@@ -126,6 +182,11 @@ begin
     values (v_owner,v_item.contract_id,p_contract_vehicle_id,'deposit','out',p_refund_deposit,p_refund_method,v_returned_at,'Hoàn cọc khi trả xe');
   end if;
 
+  if p_refund_customer > 0 then
+    insert into public.payments(owner_id,contract_id,contract_vehicle_id,payment_type,direction,amount,payment_method,paid_at,notes)
+    values (v_owner,v_item.contract_id,p_contract_vehicle_id,'refund','out',p_refund_customer,p_refund_customer_method,v_returned_at,'Hoàn tiền cho khách khi trả xe');
+  end if;
+
   select count(*) into v_active_count from public.contract_vehicles
   where contract_id=v_item.contract_id and status='active';
   if v_active_count=0 then
@@ -135,7 +196,7 @@ begin
     v_contract_status := 'active';
   end if;
 
-  return jsonb_build_object('success',true,'returned_at',v_returned_at,'remaining_active_vehicles',v_active_count,'contract_status',v_contract_status);
+  return jsonb_build_object('success',true,'returned_at',v_returned_at,'refund_deposit',p_refund_deposit,'refund_customer',p_refund_customer,'remaining_active_vehicles',v_active_count,'contract_status',v_contract_status);
 end;
 $$;
 
@@ -170,8 +231,9 @@ begin
   ),
   contract_val as (
     select c.id, c.status, c.signed_at,
-           coalesce((select sum(v.value) from cv_val v where v.contract_id = c.id), 0) as value,
-           coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from public.payments p where p.contract_id = c.id), 0) as net_paid,
+           greatest(coalesce((select sum(v.value) from cv_val v where v.contract_id = c.id), 0)
+             - coalesce((select sum(p.amount) from public.payments p where p.contract_id=c.id and p.payment_type='refund' and p.direction='out'),0),0) as value,
+           coalesce((select sum(case when p.direction = 'in' then p.amount when p.payment_type = 'deposit' then -p.amount else 0 end) from public.payments p where p.contract_id = c.id), 0) as net_paid,
            coalesce((select sum(case when p.direction = 'in' then p.amount else -p.amount end) from public.payments p where p.contract_id = c.id and p.payment_type = 'deposit'), 0) as deposit_net
     from public.contracts c
     where c.owner_id = v_owner and c.status <> 'cancelled'
@@ -219,11 +281,11 @@ $$;
 
 revoke all on function public.v3_add_contract_payment(uuid,numeric,text,text,text) from public, anon;
 revoke all on function public.v3_extend_contract_vehicle(uuid,timestamptz,integer,numeric) from public, anon;
-revoke all on function public.v3_return_contract_vehicle(uuid,numeric,text) from public, anon;
+revoke all on function public.v3_return_contract_vehicle(uuid,numeric,text,numeric,text) from public, anon;
 revoke all on function public.v3_report_summary(date,date) from public, anon;
 grant execute on function public.v3_add_contract_payment(uuid,numeric,text,text,text) to authenticated;
 grant execute on function public.v3_extend_contract_vehicle(uuid,timestamptz,integer,numeric) to authenticated;
-grant execute on function public.v3_return_contract_vehicle(uuid,numeric,text) to authenticated;
+grant execute on function public.v3_return_contract_vehicle(uuid,numeric,text,numeric,text) to authenticated;
 grant execute on function public.v3_report_summary(date,date) to authenticated;
 
 

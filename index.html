@@ -7,7 +7,7 @@
   <meta name="description" content="RubyRide V3 - Quản lý cho thuê xe máy điện">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=60">
+  <link rel="stylesheet" href="styles.css?v=61">
   <title>RubyRide V3</title>
 </head>
 <body>
@@ -289,7 +289,10 @@
       <input type="hidden" name="contract_vehicle_id"><input type="hidden" name="contract_id">
       <label>Tiền cọc hoàn lại (₫)<input type="number" name="refund_deposit" min="0" step="1000" value="0" required></label>
       <label>Phương thức hoàn cọc<select name="refund_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label>
-      <small class="field-help">Nhập số tiền cọc thực tế hoàn cho khách ở lần trả xe này. Để 0 nếu chưa hoàn hoặc tiếp tục giữ cọc. Hệ thống không tự hoàn tiền. Khi trả xe, số ngày tính tiền được tính lại theo thời gian thuê thực tế (mỗi 24 giờ là 1 ngày, tối thiểu 1 ngày), nên phần gia hạn chưa dùng hết sẽ không bị tính.</small>
+      <label>Hoàn tiền cho khách (₫)<input type="number" name="refund_customer" min="0" step="1000" value="0" required></label>
+      <label>Phương thức hoàn tiền<select name="refund_customer_method"><option value="cash">Tiền mặt</option><option value="bank_transfer">Chuyển khoản</option><option value="card">Thẻ</option><option value="other">Khác</option></select></label>
+      <small class="field-help" id="returnPaymentHint"></small>
+      <small class="field-help">Hoàn tiền cho khách sẽ được ghi nhận là khoản hoàn tiền và tự làm giảm tổng tiền hợp đồng. Tiền cọc hoàn lại chỉ là hoàn cọc, không làm giảm tiền thuê. Khi trả xe, số ngày tính tiền được tính lại theo thời gian thuê thực tế (mỗi 24 giờ là 1 ngày, tối thiểu 1 ngày), nên phần gia hạn chưa dùng hết sẽ không bị tính.</small>
       <p id="returnMessage" class="form-message"></p><div class="dialog-actions"><button type="button" class="secondary" id="cancelReturn">Hủy</button><button class="primary" id="saveReturn" type="submit">Xác nhận đã trả xe</button></div>
     </form>
   </dialog>
@@ -389,6 +392,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="config.js"></script>
-  <script src="app.js?v=47"></script>
+  <script src="app.js?v=49"></script>
 </body>
 </html>
