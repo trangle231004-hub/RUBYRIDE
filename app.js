@@ -1191,63 +1191,16 @@
   function returnContractVehicle(contractVehicleId, contractId) {
     const form=$("#returnForm");form.reset();
     form.elements.contract_vehicle_id.value=contractVehicleId;form.elements.contract_id.value=contractId;
-    form.elements.refund_deposit.value="0";form.elements.refund_customer.value="0";$("#returnMessage").textContent="";$("#returnDialog").showModal();
-    $("#returnPaymentHint").textContent="Đang kiểm tra công nợ hợp đồng...";
-    loadReturnPaymentHint(contractVehicleId, contractId);
+    $("#returnMessage").textContent="";
+    $("#returnDialog").showModal();
   }
-
-  async function loadReturnPaymentHint(contractVehicleId, contractId) {
-    const hint=$("#returnPaymentHint");
-    try {
-      const [contractRes,vehicleRes,paymentRes,extensionRes]=await Promise.all([
-        db.from("contracts").select("discount_amount").eq("id",contractId).single(),
-        db.from("contract_vehicles").select("id,status,line_total").eq("contract_id",contractId),
-        db.from("payments").select("direction,amount,payment_type").eq("contract_id",contractId),
-        db.from("extensions").select("contract_vehicle_id,additional_amount").in("contract_vehicle_id",(await db.from("contract_vehicles").select("id").eq("contract_id",contractId)).data?.map(item=>item.id)||[])
-      ]);
-      const error=contractRes.error||vehicleRes.error||paymentRes.error||extensionRes.error;
-      if(error) throw error;
-      const vehicles=vehicleRes.data||[], payments=paymentRes.data||[], extensions=extensionRes.data||[];
-      const extensionByVehicle=new Map();
-      extensions.forEach(extension=>extensionByVehicle.set(extension.contract_vehicle_id,(extensionByVehicle.get(extension.contract_vehicle_id)||0)+Number(extension.additional_amount||0)));
-      const rentalSubtotal=vehicles.reduce((sum,vehicle)=>sum+Number(vehicle.line_total||0),0);
-      const extensionTotal=vehicles.reduce((sum,vehicle)=>sum+(vehicle.status==="returned"?0:(extensionByVehicle.get(vehicle.id)||0)),0);
-      const refunded=payments.filter(payment=>payment.direction==="out"&&payment.payment_type==="refund").reduce((sum,payment)=>sum+Number(payment.amount||0),0);
-      const contractTotal=Math.max(0,Math.max(0,rentalSubtotal-Number(contractRes.data?.discount_amount||0))+extensionTotal-refunded);
-      const rentalPaid=payments
-        .filter(payment=>payment.payment_type !== "deposit" && (payment.direction==="in" || payment.payment_type==="refund"))
-        .reduce((sum,payment)=>sum+(payment.direction==="in"?Number(payment.amount||0):-Number(payment.amount||0)),0);
-      const balance=Math.max(0,contractTotal-Math.max(0,rentalPaid));
-      hint.textContent=balance>0
-        ? `Hợp đồng còn công nợ ${formatMoney(balance)}. Việc trả xe vẫn được phép.`
-        : "Hợp đồng đã thanh toán đủ.";
-      hint.dataset.contractBalance=String(balance);
-    } catch(error) {
-      hint.textContent="Không kiểm tra được công nợ. Vui lòng thử lại.";
-    }
-  }
-
-  $("#returnForm").elements.refund_customer.addEventListener("input", event=>{
-    const hint=$("#returnPaymentHint");
-    const base=Number(hint.dataset.contractBalance||0);
-    if(!base) return;
-    hint.textContent=base>0
-      ? `Hợp đồng còn công nợ ${formatMoney(base)}. Việc trả xe vẫn được phép.`
-      : "Hợp đồng đã thanh toán đủ.";
-  });
 
   $("#returnForm").addEventListener("submit",async event=>{
     event.preventDefault();const form=event.currentTarget;
-    const vehicleId=form.elements.contract_vehicle_id.value,contractId=form.elements.contract_id.value,refund=Number(form.elements.refund_deposit.value||0),refundCustomer=Number(form.elements.refund_customer.value||0);
-    if(!Number.isFinite(refund)||refund<0){$("#returnMessage").textContent="Số tiền hoàn cọc không hợp lệ.";return;}
-    if(!Number.isFinite(refundCustomer)||refundCustomer<0){$("#returnMessage").textContent="Số tiền hoàn tiền cho khách không hợp lệ.";return;}
+    const vehicleId=form.elements.contract_vehicle_id.value,contractId=form.elements.contract_id.value;
     if(!(await confirmAction({ title: "Xác nhận trả xe?", message: "Xe sẽ chuyển về trạng thái Đang rảnh và hợp đồng được cập nhật.", confirmText: "Đã trả xe" })))return;
     const button=$("#saveReturn");button.disabled=true;
-    let result=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value,p_refund_customer:refundCustomer,p_refund_customer_method:form.elements.refund_customer_method.value});
-    if(result.error && /Could not find the function|schema cache|does not exist|PGRST202/i.test(dbErrorText(result.error))){
-      result=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value});
-    }
-    const {error}=result;
+    const {error}=await db.rpc("v3_return_contract_vehicle_simple",{p_contract_vehicle_id:vehicleId});
     button.disabled=false;
     if(error){$("#returnMessage").textContent="Không thể xác nhận trả xe: "+dbErrorText(error);return;}
     $("#returnDialog").close();toast("Đã xác nhận trả xe và cập nhật trạng thái xe.");await openContractDetail(contractId, false);await loadVehicles();await loadDashboard();await loadActiveRentals("#contractList");
