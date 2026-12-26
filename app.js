@@ -1243,7 +1243,11 @@
     if(!Number.isFinite(refundCustomer)||refundCustomer<0){$("#returnMessage").textContent="Số tiền hoàn tiền cho khách không hợp lệ.";return;}
     if(!(await confirmAction({ title: "Xác nhận trả xe?", message: "Xe sẽ chuyển về trạng thái Đang rảnh và hợp đồng được cập nhật.", confirmText: "Đã trả xe" })))return;
     const button=$("#saveReturn");button.disabled=true;
-    const {error}=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value,p_refund_customer:refundCustomer,p_refund_customer_method:form.elements.refund_customer_method.value});
+    let result=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value,p_refund_customer:refundCustomer,p_refund_customer_method:form.elements.refund_customer_method.value});
+    if(result.error && /Could not find the function|schema cache|does not exist|PGRST202/i.test(dbErrorText(result.error))){
+      result=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value});
+    }
+    const {error}=result;
     button.disabled=false;
     if(error){$("#returnMessage").textContent="Không thể xác nhận trả xe: "+dbErrorText(error);return;}
     $("#returnDialog").close();toast("Đã xác nhận trả xe và cập nhật trạng thái xe.");await openContractDetail(contractId, false);await loadVehicles();await loadDashboard();await loadActiveRentals("#contractList");
