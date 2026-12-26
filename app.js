@@ -225,9 +225,10 @@
           const discount = Number(group.contract.discount_amount || 0);
           const customerRefund = contractPayments.filter(payment => payment.direction === "out" && payment.payment_type === "refund").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
           const contractTotal = Math.max(0, rentalSubtotal - discount) + extensionTotal - customerRefund;
-          const received = contractPayments.filter(payment => payment.direction === "in").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
-          const depositRefunded = contractPayments.filter(payment => payment.direction === "out" && payment.payment_type === "deposit").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
-          group.payment = { contractTotal: Math.max(0, contractTotal), balance: Math.max(0, contractTotal - (received - depositRefunded)) };
+          const rentalPaid = contractPayments
+            .filter(payment => payment.payment_type !== "deposit" && (payment.direction === "in" || payment.payment_type === "refund"))
+            .reduce((sum, payment) => sum + (payment.direction === "in" ? Number(payment.amount || 0) : -Number(payment.amount || 0)), 0);
+          group.payment = { contractTotal: Math.max(0, contractTotal), balance: Math.max(0, contractTotal - Math.max(0, rentalPaid)) };
         });
       }
     }
@@ -1072,10 +1073,11 @@
     const discountAmount = Number(contract.discount_amount || 0);
     const customerRefund = payments.filter(p=>p.direction === "out" && p.payment_type === "refund").reduce((sum,p)=>sum+Number(p.amount||0),0);
     const contractTotal = Math.max(0, Math.max(0, rentalSubtotal - discountAmount) + extensionTotal - customerRefund);
-    const received = payments.filter(p=>p.direction === "in").reduce((sum,p)=>sum+Number(p.amount||0),0);
     const depositNet = payments.filter(p=>p.payment_type === "deposit").reduce((sum,p)=>sum+(p.direction === "in" ? Number(p.amount||0) : -Number(p.amount||0)),0);
-    const depositRefunded = payments.filter(p=>p.direction === "out" && p.payment_type === "deposit").reduce((sum,p)=>sum+Number(p.amount||0),0);
-    const netPaid = received - depositRefunded, balance = contractTotal - netPaid;
+    const netPaid = Math.max(0,payments
+      .filter(p=>p.payment_type !== "deposit" && (p.direction === "in" || p.payment_type === "refund"))
+      .reduce((sum,p)=>sum+(p.direction === "in" ? Number(p.amount||0) : -Number(p.amount||0)),0));
+    const balance = contractTotal - netPaid;
     const customer = contract.customer || {};
     host.innerHTML = `
       <div class="detail-contract-head"><div><p class="eyebrow">CHI TIẾT GIAO DỊCH</p><div class="head-row"><h2>${moneySafeText(contract.contract_code)}</h2><button type="button" class="icon-act" data-edit-contract title="Chỉnh sửa hợp đồng" aria-label="Chỉnh sửa hợp đồng">${ICON.edit}</button><button type="button" class="icon-act danger" data-delete-contract title="Xóa hợp đồng" aria-label="Xóa hợp đồng">${ICON.trash}</button></div><span class="status-pill ${contract.status === "active" ? "status-rented" : "status-available"}">${contract.status === "active" ? "Đang hoạt động" : contract.status === "completed" ? "Đã hoàn tất" : "Đã hủy"}</span></div><small>Ngày tạo: ${formatDateTime(contract.signed_at)}</small></div>
@@ -1212,9 +1214,10 @@
       const extensionTotal=vehicles.reduce((sum,vehicle)=>sum+(vehicle.status==="returned"?0:(extensionByVehicle.get(vehicle.id)||0)),0);
       const refunded=payments.filter(payment=>payment.direction==="out"&&payment.payment_type==="refund").reduce((sum,payment)=>sum+Number(payment.amount||0),0);
       const contractTotal=Math.max(0,Math.max(0,rentalSubtotal-Number(contractRes.data?.discount_amount||0))+extensionTotal-refunded);
-      const received=payments.filter(payment=>payment.direction==="in").reduce((sum,payment)=>sum+Number(payment.amount||0),0);
-      const depositRefunded=payments.filter(payment=>payment.direction==="out"&&payment.payment_type==="deposit").reduce((sum,payment)=>sum+Number(payment.amount||0),0);
-      const balance=Math.max(0,contractTotal-(received-depositRefunded));
+      const rentalPaid=payments
+        .filter(payment=>payment.payment_type !== "deposit" && (payment.direction==="in" || payment.payment_type==="refund"))
+        .reduce((sum,payment)=>sum+(payment.direction==="in"?Number(payment.amount||0):-Number(payment.amount||0)),0);
+      const balance=Math.max(0,contractTotal-Math.max(0,rentalPaid));
       hint.textContent=balance>0
         ? `Khách cần thanh toán trước khi trả xe. Còn thiếu: ${formatMoney(balance)}.`
         : "Hợp đồng đã thanh toán đủ. Có thể xác nhận trả xe.";
@@ -2085,8 +2088,9 @@
       const customerRefund = paymentsForContract.filter(payment => payment.direction === "out" && payment.payment_type === "refund").reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
       const contractTotal = Math.max(0, Math.max(0, rentalSubtotal - Number(contractRes.data.discount_amount || 0)) + extensionTotal - customerRefund);
       const netPaid = paymentsForContract.reduce((sum, payment) => {
+        if (payment.payment_type === "deposit") return sum;
         if (payment.direction === "in") return sum + Number(payment.amount || 0);
-        if (payment.payment_type === "deposit") return sum - Number(payment.amount || 0);
+        if (payment.payment_type === "refund" && payment.direction === "out") return sum - Number(payment.amount || 0);
         return sum;
       }, 0);
       extState = {

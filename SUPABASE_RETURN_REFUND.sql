@@ -54,7 +54,12 @@ begin
   where p.contract_id=v_item.contract_id and p.payment_type='deposit';
   if p_refund_deposit > v_deposit_balance then raise exception 'Số tiền hoàn cọc vượt quá tiền cọc đang giữ.'; end if;
 
-  select coalesce(sum(case when p.direction='in' then p.amount else -p.amount end),0)
+  select coalesce(sum(
+    case
+      when p.direction='in' and p.payment_type <> 'deposit' then p.amount
+      when p.direction='out' and p.payment_type='refund' then -p.amount
+      else 0
+    end),0)
     into v_net_paid
   from public.payments p
   where p.contract_id=v_item.contract_id;
@@ -88,7 +93,12 @@ begin
   where cv.contract_id=v_item.contract_id and cv.status<> 'cancelled';
   v_contract_total := greatest(v_contract_total-v_discount_amount-v_existing_customer_refund-p_refund_customer,0);
 
-  select coalesce(sum(case when p.direction='in' then p.amount else 0 end),0)-v_deposit_out
+  select coalesce(sum(
+    case
+      when p.direction='in' and p.payment_type <> 'deposit' then p.amount
+      when p.direction='out' and p.payment_type='refund' then -p.amount
+      else 0
+    end),0)
     into v_net_paid
   from public.payments p
   where p.contract_id=v_item.contract_id;
