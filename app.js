@@ -1219,8 +1219,8 @@
         .reduce((sum,payment)=>sum+(payment.direction==="in"?Number(payment.amount||0):-Number(payment.amount||0)),0);
       const balance=Math.max(0,contractTotal-Math.max(0,rentalPaid));
       hint.textContent=balance>0
-        ? `Khách cần thanh toán trước khi trả xe. Còn thiếu: ${formatMoney(balance)}.`
-        : "Hợp đồng đã thanh toán đủ. Có thể xác nhận trả xe.";
+        ? `Hợp đồng còn công nợ ${formatMoney(balance)}. Việc trả xe vẫn được phép.`
+        : "Hợp đồng đã thanh toán đủ.";
       hint.dataset.contractBalance=String(balance);
     } catch(error) {
       hint.textContent="Không kiểm tra được công nợ. Vui lòng thử lại.";
@@ -1231,11 +1231,9 @@
     const hint=$("#returnPaymentHint");
     const base=Number(hint.dataset.contractBalance||0);
     if(!base) return;
-    const refund=Number(event.currentTarget.value||0);
-    const outstanding=Math.max(0,base-refund);
-    hint.textContent=outstanding>0
-      ? `Khách cần thanh toán trước khi trả xe. Còn thiếu: ${formatMoney(outstanding)}.`
-      : "Hợp đồng đã thanh toán đủ. Có thể xác nhận trả xe.";
+    hint.textContent=base>0
+      ? `Hợp đồng còn công nợ ${formatMoney(base)}. Việc trả xe vẫn được phép.`
+      : "Hợp đồng đã thanh toán đủ.";
   });
 
   $("#returnForm").addEventListener("submit",async event=>{
@@ -1243,12 +1241,6 @@
     const vehicleId=form.elements.contract_vehicle_id.value,contractId=form.elements.contract_id.value,refund=Number(form.elements.refund_deposit.value||0),refundCustomer=Number(form.elements.refund_customer.value||0);
     if(!Number.isFinite(refund)||refund<0){$("#returnMessage").textContent="Số tiền hoàn cọc không hợp lệ.";return;}
     if(!Number.isFinite(refundCustomer)||refundCustomer<0){$("#returnMessage").textContent="Số tiền hoàn tiền cho khách không hợp lệ.";return;}
-    const hint=$("#returnPaymentHint");
-    const outstanding=Math.max(0,Number(hint.dataset.contractBalance||0)-refundCustomer);
-    if(outstanding>0){
-      $("#returnMessage").textContent=`Khách cần thanh toán ${formatMoney(outstanding)} trước khi trả xe.`;
-      return;
-    }
     if(!(await confirmAction({ title: "Xác nhận trả xe?", message: "Xe sẽ chuyển về trạng thái Đang rảnh và hợp đồng được cập nhật.", confirmText: "Đã trả xe" })))return;
     const button=$("#saveReturn");button.disabled=true;
     const {error}=await db.rpc("v3_return_contract_vehicle",{p_contract_vehicle_id:vehicleId,p_refund_deposit:refund,p_refund_method:form.elements.refund_method.value,p_refund_customer:refundCustomer,p_refund_customer_method:form.elements.refund_customer_method.value});

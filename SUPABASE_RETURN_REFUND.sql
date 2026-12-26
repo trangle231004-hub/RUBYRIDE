@@ -48,7 +48,9 @@ begin
 
   perform 1 from public.contracts c where c.id=v_item.contract_id and c.owner_id=v_owner for update;
 
-  select coalesce(sum(case when p.direction='in' then p.amount else -p.amount end),0)
+  select coalesce(sum(
+    case when p.direction='in' then p.amount else -p.amount end
+  ),0)
     into v_deposit_balance
   from public.payments p
   where p.contract_id=v_item.contract_id and p.payment_type='deposit';
@@ -102,10 +104,6 @@ begin
     into v_net_paid
   from public.payments p
   where p.contract_id=v_item.contract_id;
-  if v_contract_total>v_net_paid then
-    raise exception 'Khách cần thanh toán trước khi trả xe. Còn thiếu %.', trim(to_char(v_contract_total-v_net_paid,'FM999999999999999990.00'));
-  end if;
-
   update public.contract_vehicles
   set actual_return_at=v_returned_at,
       billable_days=v_billable_days,
