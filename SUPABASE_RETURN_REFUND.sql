@@ -10,7 +10,7 @@ create or replace function public.v3_return_contract_vehicle_simple(
   p_refund_customer_method text default 'cash'
 ) returns jsonb
 language plpgsql
-security invoker
+security definer
 set search_path = public, pg_temp
 as $$
 declare
